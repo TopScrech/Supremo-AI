@@ -1,18 +1,17 @@
 import SwiftUI
+import FanControlAd
 
 struct ChatListView: View {
     @Environment(ChatAppModel.self) private var appModel
     
     @Binding var showSettings: Bool
     
-    private let url = URL(string: "https://fancontrol.dev?source=supremo-ai")!
-    
     var body: some View {
         @Bindable var appModel = appModel
         
         List(selection: $appModel.selectedChatID) {
             Section {
-                AdView("FanControl", subtitle: "Keep Your Mac Cool and Quiet", url: url)
+                FanControlAdView(source: "supremo-ai")
             }
             
             ForEach(appModel.filteredChats) {
