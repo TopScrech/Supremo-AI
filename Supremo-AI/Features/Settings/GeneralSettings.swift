@@ -45,6 +45,10 @@ struct GeneralSettings: View {
                         .secondary()
                 }
             }
+            
+            Section {
+                PrivacyPolicyButton()
+            }
         }
     }
 }
