@@ -33,6 +33,12 @@
       },
     }, {
       "kind": "remote",
+      "repository": "https://github.com/TopScrech/FanControl-ad",
+      "version": {
+        "up-to-next-major-version": "1.0.0",
+      },
+    }, {
+      "kind": "remote",
       "repository": "https://github.com/TopScrech/ScrechKit",
       "version": {
         "up-to-next-major-version": "1.0.0",
@@ -117,6 +123,10 @@
         {
           "package": "Chit-Chat",
           "product-name": "ChitChat",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "FanControl-ad",
+          "product-name": "FanControlAd",
           "build-phase": { "build-phase": "frameworks" },
         }, {
           "package": "ScrechKit",
