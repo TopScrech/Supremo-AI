@@ -51,6 +51,10 @@ struct ModelFileCard: View {
                     if model.isMultimodalProjector {
                         Label("Projector", systemImage: "photo")
                     }
+                    
+                    if ModelCatalog.legacyModel(for: completeFileName) != nil {
+                        Label("Legacy", systemImage: "clock.arrow.circlepath")
+                    }
                 }
                 .labelIconToTitleSpacing(2)
                 .caption()

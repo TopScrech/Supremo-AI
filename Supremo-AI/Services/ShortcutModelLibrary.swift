@@ -78,7 +78,7 @@ struct ShortcutModelLibrary {
     private func catalogModel(for fileName: String) -> DownloadableModel? {
         ModelCatalog.featured.first {
             $0.fileName == fileName || $0.matchesVersionFileName(fileName)
-        }
+        } ?? ModelCatalog.legacyModel(for: fileName)
     }
 
     private func inferredInferenceKind(from fileName: String) -> InferenceKind {

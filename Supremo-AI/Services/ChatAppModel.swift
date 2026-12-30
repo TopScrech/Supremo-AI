@@ -1111,7 +1111,7 @@ final class ChatAppModel {
     private func catalogModel(for fileName: String) -> DownloadableModel? {
         downloadableModels.first {
             $0.fileName == fileName || $0.matchesVersionFileName(fileName)
-        }
+        } ?? ModelCatalog.legacyModel(for: fileName)
     }
     
     private func inferredInferenceKind(from fileName: String) -> InferenceKind {

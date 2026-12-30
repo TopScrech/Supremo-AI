@@ -28,7 +28,7 @@ struct ChatModelPicker: View {
                     .tag(UUID?.none)
                 
                 ForEach(localModels) {
-                    Text($0.displayName)
+                    Text(pickerTitle(for: $0))
                         .tag(Optional($0.id))
                 }
             }
@@ -36,6 +36,11 @@ struct ChatModelPicker: View {
                 updateSelectedModel(newValue)
             }
         }
+    }
+    
+    private func pickerTitle(for model: ModelFile) -> String {
+        let isLegacy = ModelCatalog.legacyModel(for: model.fileName) != nil
+        return isLegacy ? "\(model.displayName) (Legacy)" : model.displayName
     }
     
     private func updateSelectedModel(_ modelID: UUID?) {
