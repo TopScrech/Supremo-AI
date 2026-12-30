@@ -59,7 +59,9 @@ struct ShortcutInferenceService {
         try store.save(chats, to: "chats.json")
         try store.save(modelFiles.filter { $0.isPartialDownload != true }, to: "models.json")
 
-        return response
+        // Falls back to the whole text when the model stopped before answering
+        let answer = AssistantReply(response).answer
+        return answer.isEmpty ? response : answer
     }
 
     func summary(text: String, modelID: UUID?) async throws -> String {

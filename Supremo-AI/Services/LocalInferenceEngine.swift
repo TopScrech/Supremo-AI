@@ -135,7 +135,15 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
             return formattedPrompt
         }
         
-        return PromptFormatter.format(chat.settings.prompt.promptFormat, systemPrompt: systemPrompt, prompt: prompt)
+        return PromptFormatter.format(promptFormat(for: chat), systemPrompt: systemPrompt, prompt: prompt)
+    }
+    
+    private func promptFormat(for chat: ChatConfiguration) -> String {
+        let format = chat.settings.prompt.promptFormat
+        
+        // Only larger Gemma 4 models expect the empty thought, it makes E2B and E4B write their reasoning as the answer
+        guard ["E2B", "E4B"].contains(where: chat.modelName.localizedCaseInsensitiveContains) else { return format }
+        return format.replacing("<|channel>thought\n<channel|>", with: "")
     }
     
     private func swiftLlamaStopTokens(for chat: ChatConfiguration) -> [String] {
@@ -189,7 +197,9 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
     }
     
     private func transcriptLine(for message: ChatMessage) -> String? {
-        let text = (message.targetText ?? message.text).trimmingCharacters(in: .whitespacesAndNewlines)
+        let reply = message.targetText ?? message.text
+        // Models expect earlier replies without their reasoning
+        let text = (message.role == .assistant ? AssistantReply(reply).answer : reply).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         
         switch message.role {

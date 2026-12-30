@@ -418,6 +418,16 @@ final class ChatAppModel {
         updateChat(updated)
     }
     
+    /// Assigns a model and loads it right away when the previous one was loaded
+    func switchModel(to model: ModelFile, in chat: ChatConfiguration) async {
+        let wasInitialized = isModelInitialized(for: chat)
+        await assignModel(model, to: chat)
+        
+        if wasInitialized {
+            await initializeModel(for: chat)
+        }
+    }
+    
     func deleteModel(_ model: ModelFile) {
         if let localURL = model.localURL, FileManager.default.fileExists(atPath: localURL.path()) {
             try? FileManager.default.removeItem(at: localURL)
@@ -492,6 +502,17 @@ final class ChatAppModel {
         generationTask = task
         await task.value
         generationTask = nil
+    }
+    
+    /// Sends a prompt in place of an earlier message, dropping everything after it
+    func resendPrompt(_ prompt: String, replacing messageID: UUID, in chat: ChatConfiguration) async {
+        guard !isGenerating,
+              let chatIndex = chats.firstIndex(where: { $0.id == chat.id }),
+              canRunChat(chats[chatIndex]),
+              let messageIndex = chats[chatIndex].messages.firstIndex(where: { $0.id == messageID }) else { return }
+        
+        chats[chatIndex].messages.removeSubrange(messageIndex...)
+        await sendPrompt(prompt, useRAG: false)
     }
     
     func stopGenerating() {
@@ -596,6 +617,13 @@ final class ChatAppModel {
         }
         if !text.isEmpty, chats[chatIndex].messages[messageIndex].firstTokenAt == nil {
             chats[chatIndex].messages[messageIndex].firstTokenAt = Date()
+        }
+        if chats[chatIndex].messages[messageIndex].reasoningCompletedAt == nil {
+            let reply = AssistantReply(text)
+            
+            if reply.reasoning != nil, !reply.answer.isEmpty {
+                chats[chatIndex].messages[messageIndex].reasoningCompletedAt = Date()
+            }
         }
         chats[chatIndex].updatedAt = Date()
         
@@ -759,7 +787,8 @@ final class ChatAppModel {
             }
             try FileManager.default.copyItem(at: url, to: destination)
             modelFiles.removeAll { $0.fileName == url.lastPathComponent || $0.fileName == "\(url.lastPathComponent).download" }
-            let model = ModelFile(displayName: url.deletingPathExtension().lastPathComponent, fileName: url.lastPathComponent, localURL: destination, remoteURL: nil, quantization: ModelQuantization.value(from: url.lastPathComponent, fallback: "Local"), family: .llama, isMultimodalProjector: ModelFile.isMultimodalProjectorFileName(url.lastPathComponent))
+            var model = ModelFile(displayName: url.deletingPathExtension().lastPathComponent, fileName: url.lastPathComponent, localURL: destination, remoteURL: nil, quantization: ModelQuantization.value(from: url.lastPathComponent, fallback: "Local"), family: .llama, isMultimodalProjector: ModelFile.isMultimodalProjectorFileName(url.lastPathComponent))
+            model.ggufPromptTemplate = GGUFPromptTemplateReader.promptTemplate(from: destination)
             modelFiles.append(model)
             logger.info("Imported \(model.fileName)")
             persistStatus()

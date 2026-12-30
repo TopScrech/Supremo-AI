@@ -1,5 +1,4 @@
 import ScrechKit
-import ChitChat
 
 struct ChatDetailView: View {
     @Environment(ChatAppModel.self) private var appModel
@@ -13,99 +12,112 @@ struct ChatDetailView: View {
     @State private var prompt = ""
     @State private var showSettings = false
     @State private var showModelInstall = false
+    @State private var isClearPresented = false
+    @State private var editedMessageID: UUID?
     
     var body: some View {
-        @Bindable var appModel = appModel
-        
-        VStack {
-            Group {
-                // One branch for empty and filled chats, so the first message doesn't replace the scroll view
-                if !chat.messages.isEmpty || appModel.canRunChat(chat) {
-                    ChatTranscriptView(chat, isComposerFocused: isComposerFocused)
-                } else if !appModel.isModelReady(for: chat) {
-                    MissingModelView(chat: chat) {
-                        showModelInstall = true
-                    } editAction: {
-                        selectedSettingsScreen = .models
-                        showAppSettings = true
-                    }
-                } else if !appModel.isInferenceBackendAvailable {
-                    MissingInferenceBackend(chat) {
-                        showModelInstall = true
-                    }
-                } else {
-                    ModelInitializationView(
-                        chat: chat,
-                        state: appModel.modelInitializationState(for: chat),
-                        message: appModel.modelInitializationMessages[chat.id],
-                        progress: appModel.modelLoadProgress[chat.id],
-                        initializeAction: initializeModel,
-                        ejectAction: ejectModel
-                    ) {
-                        showSettings = true
-                    }
+        Group {
+            // One branch for empty and filled chats, so the first message doesn't replace the scroll view
+            if !chat.messages.isEmpty || appModel.canRunChat(chat) {
+                ChatTranscriptView(chat, editAction: startEditing)
+            } else if !appModel.isModelReady(for: chat) {
+                MissingModelView(chat: chat) {
+                    showModelInstall = true
+                } editAction: {
+                    selectedSettingsScreen = .models
+                    showAppSettings = true
+                }
+            } else if !appModel.isInferenceBackendAvailable {
+                MissingInferenceBackend(chat) {
+                    showModelInstall = true
+                }
+            } else {
+                ModelInitializationView(
+                    chat: chat,
+                    state: appModel.modelInitializationState(for: chat),
+                    message: appModel.modelInitializationMessages[chat.id],
+                    progress: appModel.modelLoadProgress[chat.id],
+                    initializeAction: initializeModel,
+                    ejectAction: ejectModel
+                ) {
+                    showSettings = true
                 }
             }
+        }
 #if !os(visionOS)
-            .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.interactively)
 #endif
-            .contentShape(.rect)
-            .onTapGesture {
-                isComposerFocused = false
-            }
-            // Covers the empty states, which have nothing to scroll
-            .gesture(
-                DragGesture(minimumDistance: 20)
-                    .onEnded {
-                        if $0.translation.height > 0 {
-                            isComposerFocused = false
-                        }
+        .contentShape(.rect)
+        .onTapGesture {
+            isComposerFocused = false
+        }
+        // Covers the empty states, which have nothing to scroll
+        .gesture(
+            DragGesture(minimumDistance: 20)
+                .onEnded {
+                    if $0.translation.height > 0 {
+                        isComposerFocused = false
                     }
-            )
-            
-            let stopAction = appModel.isGenerating ? appModel.stopGenerating : nil
-            
-            if appModel.isTestingAllModels {
-                Button("Stop all testing", systemImage: "stop.fill", role: .destructive, action: appModel.stopTestingAllModels)
+                }
+        )
+        // Unlike an inset, a bar fades the text that scrolls under it
+        .safeAreaBar(edge: .bottom) {
+            VStack {
+                if appModel.isTestingAllModels {
+                    Button("Stop all testing", systemImage: "stop.fill", role: .destructive, action: appModel.stopTestingAllModels)
 #if !os(visionOS)
-                    .buttonStyle(.glassProminent)
+                        .buttonStyle(.glassProminent)
 #endif
+                }
+                
+                let loadProgress = appModel.modelLoadProgress[chat.id]
+                let isInitializing = appModel.modelInitializationState(for: chat) == .initializing
+                
+                if !chat.messages.isEmpty && (isInitializing || loadProgress != nil) {
+                    ModelInitializationProgressView(loadProgress)
+                        .padding(.horizontal)
+                } else if !chat.messages.isEmpty && !appModel.canRunChat(chat) {
+                    ChatUnavailableActionsView(
+                        isModelReady: appModel.isModelReady(for: chat),
+                        isInferenceBackendAvailable: appModel.isInferenceBackendAvailable,
+                        initializationState: appModel.modelInitializationState(for: chat),
+                        initializationMessage: appModel.modelInitializationMessages[chat.id],
+                        selectModelAction: selectModel,
+                        installModelAction: {
+                            showModelInstall = true
+                        },
+                        initializeAction: initializeModel
+                    )
+                }
+                
+                if editedMessageID != nil {
+                    EditingMessageBar(cancelAction: cancelEditing)
+                }
+                
+                PromptComposerView(
+                    prompt: $prompt,
+                    isFocused: $isComposerFocused,
+                    chat: chat,
+                    isResponding: appModel.isGenerating,
+                    isEnabled: appModel.canRunChat(chat),
+                    sendAction: sendPrompt,
+                    stopAction: appModel.stopGenerating
+                ) {
+                    showModelInstall = true
+                }
+                .frame(maxWidth: 760)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
             }
-            
-            let loadProgress = appModel.modelLoadProgress[chat.id]
-            let isInitializing = appModel.modelInitializationState(for: chat) == .initializing
-            
-            if !chat.messages.isEmpty && (isInitializing || loadProgress != nil) {
-                ModelInitializationProgressView(loadProgress)
-                    .padding(.horizontal)
-            } else if !chat.messages.isEmpty && !appModel.canRunChat(chat) {
-                ChatUnavailableActionsView(
-                    isModelReady: appModel.isModelReady(for: chat),
-                    isInferenceBackendAvailable: appModel.isInferenceBackendAvailable,
-                    initializationState: appModel.modelInitializationState(for: chat),
-                    initializationMessage: appModel.modelInitializationMessages[chat.id],
-                    selectModelAction: selectModel,
-                    installModelAction: {
-                        showModelInstall = true
-                    },
-                    initializeAction: initializeModel
-                )
-            }
-            
-            ChatComposer(
-                prompt: $prompt,
-                isResponding: $appModel.isGenerating,
-                isFocused: $isComposerFocused,
-                sendPrompt: sendPrompt,
-                stopAction: stopAction
-            )
-            .animation(.default, value: appModel.isGenerating)
-            .disabled(!appModel.canRunChat(chat))
-            // Moves as a whole with the keyboard, otherwise the stop button appears below the text field
+            // Moves as a whole with the keyboard
             .geometryGroup()
         }
         .navigationTitle(chat.title)
         .navigationBarTitleDisplayMode(.inline)
+#if os(iOS)
+        // Otherwise the title and the fade behind it disappear when scrolling down
+        .toolbarMinimizationBehavior(.never, for: .navigationBar)
+#endif
         .toolbar {
             ToolbarItemGroup {
                 Button("Edit Chat", systemImage: "slider.horizontal.3") {
@@ -123,11 +135,22 @@ struct ChatDetailView: View {
                     Divider()
                     
                     Button("Clear", systemImage: "eraser", role: .destructive) {
-                        appModel.clearMessages(in: chat)
+                        isClearPresented = true
                     }
                     .disabled(chat.messages.isEmpty)
                 }
             }
+        }
+        .alert("Clear this chat?", isPresented: $isClearPresented) {
+            Button("Clear", role: .destructive) {
+                cancelEditing()
+                appModel.clearMessages(in: chat)
+            }
+        } message: {
+            Text("This deletes every message in it")
+        }
+        .onChange(of: chat.id) {
+            cancelEditing()
         }
         .sheet($showSettings) {
             NavigationStack {
@@ -143,11 +166,30 @@ struct ChatDetailView: View {
     
     private func sendPrompt() {
         let text = prompt
+        let replacedMessageID = editedMessageID
         prompt = ""
+        editedMessageID = nil
+        isComposerFocused = false
         
         Task {
-            await appModel.sendPrompt(text, useRAG: false)
+            if let replacedMessageID {
+                await appModel.resendPrompt(text, replacing: replacedMessageID, in: chat)
+            } else {
+                await appModel.sendPrompt(text, useRAG: false)
+            }
         }
+    }
+    
+    private func startEditing(_ message: ChatMessage) {
+        prompt = message.text
+        editedMessageID = message.id
+        isComposerFocused = true
+    }
+    
+    private func cancelEditing() {
+        guard editedMessageID != nil else { return }
+        prompt = ""
+        editedMessageID = nil
     }
     
     private func initializeModel() {
