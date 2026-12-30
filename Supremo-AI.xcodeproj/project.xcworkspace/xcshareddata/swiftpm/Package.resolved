@@ -1,5 +1,5 @@
 {
-  "originHash" : "b822d1ee0767f7b657e681aea4eda64349bfa7728cb5ea3511de658a7b1e2c0b",
+  "originHash" : "86f4a70f3c8151455c2c0916c75c58aafb8e272a57f6a584d7695a08cdf8fdd8",
   "pins" : [
     {
       "identity" : "chit-chat",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/TopScrech/FanControl-ad",
       "state" : {
-        "revision" : "431503bc14422e47e71c06e9b86670707e3adc3c",
-        "version" : "1.0.2"
+        "revision" : "465e68c450b21a20a1067a703b2c317507f91429",
+        "version" : "1.0.3"
       }
     },
     {
