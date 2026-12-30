@@ -135,16 +135,7 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
             return formattedPrompt
         }
         
-        var formattedPrompt = chat.settings.prompt.promptFormat
-            .replacingOccurrences(of: "{{prompt}}", with: prompt)
-            .replacingOccurrences(of: "{prompt}", with: prompt)
-            .replacingOccurrences(of: "\\n", with: "\n")
-        
-        if !systemPrompt.isEmpty && formattedPrompt.hasPrefix("<|turn>user") {
-            formattedPrompt = "<|turn>system\n\(systemPrompt)<turn|>\n" + formattedPrompt
-        }
-        
-        return formattedPrompt
+        return PromptFormatter.format(chat.settings.prompt.promptFormat, systemPrompt: systemPrompt, prompt: prompt)
     }
     
     private func swiftLlamaStopTokens(for chat: ChatConfiguration) -> [String] {
