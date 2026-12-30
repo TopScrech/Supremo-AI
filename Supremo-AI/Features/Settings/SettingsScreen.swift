@@ -1,7 +1,7 @@
 import Foundation
 
 enum SettingsScreen: String, CaseIterable, Identifiable {
-    case general, models, downloads, shortcuts, fineTune
+    case general, models, downloads, shortcuts
     
     var id: String { rawValue }
     
@@ -11,7 +11,6 @@ enum SettingsScreen: String, CaseIterable, Identifiable {
         case .models: "Models"
         case .downloads: "Downloads"
         case .shortcuts: "Shortcuts"
-        case .fineTune: "Fine Tune"
         }
     }
     
@@ -21,7 +20,6 @@ enum SettingsScreen: String, CaseIterable, Identifiable {
         case .models: "shippingbox"
         case .downloads: "arrow.down.circle"
         case .shortcuts: "sparkles"
-        case .fineTune: "slider.horizontal.3"
         }
     }
 }
