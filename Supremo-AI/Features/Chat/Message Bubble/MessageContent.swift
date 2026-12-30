@@ -16,7 +16,9 @@ struct MessageContent: View {
                     .textSelection(.enabled)
             }
             
-            if style == .compact {
+            if parsedText.answer.isEmpty {
+                EmptyView()
+            } else if style == .compact {
                 MarkdownText(parsedText.answer)
                     .textSelection(.enabled)
             } else {
