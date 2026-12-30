@@ -217,6 +217,8 @@ final class ChatAppModel {
         guard let index = chats.firstIndex(where: { $0.id == chat.id }) else { return }
         let existingChat = chats[index]
         var updated = chat
+        // The passed copy can be older than messages that arrived while it was being edited
+        updated.messages = existingChat.messages
         updated.updatedAt = Date()
         chats[index] = updated
         selectedChatID = updated.id
@@ -678,20 +680,6 @@ final class ChatAppModel {
                 }
             }
         }
-    }
-    
-    func addDocument(title: String, text: String, to chat: ChatConfiguration) {
-        guard let index = chats.firstIndex(where: { $0.id == chat.id }) else { return }
-        chats[index].documents.append(RAGDocument(title: title, text: text, sourceURL: nil))
-        chats[index].updatedAt = Date()
-        persistStatus()
-    }
-    
-    func removeDocument(_ document: RAGDocument, from chat: ChatConfiguration) {
-        guard let index = chats.firstIndex(where: { $0.id == chat.id }) else { return }
-        chats[index].documents.removeAll { $0.id == document.id }
-        chats[index].updatedAt = Date()
-        persistStatus()
     }
     
     func importModel(from url: URL) {

@@ -22,7 +22,7 @@ struct RAGSettingsSection: View {
                 Stepper("Overlap \(chat.settings.rag.overlapLength)", value: $chat.settings.rag.overlapLength, in: 0...1000, step: 20)
             }
             
-            DocumentsView(chat)
+            DocumentsView($chat.documents)
         }
         .scrollIndicators(.never)
     }
