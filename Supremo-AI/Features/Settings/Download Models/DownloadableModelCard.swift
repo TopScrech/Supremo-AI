@@ -24,10 +24,16 @@ struct DownloadableModelCard: View {
                     Text(model.family)
                         .headline()
                     
-                    if !model.supportsVersionSelection {
+                    if !model.supportsVersionSelection || model.isReasoning {
                         HStack {
-                            Label(model.quantization, systemImage: "tag")
-                            Label(model.displaySize, systemImage: "externaldrive")
+                            if !model.supportsVersionSelection {
+                                Label(model.quantization, systemImage: "tag")
+                                Label(model.displaySize, systemImage: "externaldrive")
+                            }
+                            
+                            if model.isReasoning {
+                                Label("Reasoning", systemImage: "brain")
+                            }
                         }
                         .labelIconToTitleSpacing(2)
                         .caption()
