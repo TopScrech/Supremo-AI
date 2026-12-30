@@ -18,32 +18,50 @@ struct ChatDetailView: View {
         @Bindable var appModel = appModel
         
         VStack {
-            if !chat.messages.isEmpty {
-                ChatTranscriptView(chat, isComposerFocused: isComposerFocused)
-            } else if !appModel.isModelReady(for: chat) {
-                MissingModelView(chat: chat) {
-                    showModelInstall = true
-                } editAction: {
-                    selectedSettingsScreen = .models
-                    showAppSettings = true
+            Group {
+                if !chat.messages.isEmpty {
+                    ChatTranscriptView(chat, isComposerFocused: isComposerFocused)
+                } else if !appModel.isModelReady(for: chat) {
+                    MissingModelView(chat: chat) {
+                        showModelInstall = true
+                    } editAction: {
+                        selectedSettingsScreen = .models
+                        showAppSettings = true
+                    }
+                } else if !appModel.isInferenceBackendAvailable {
+                    MissingInferenceBackend(chat) {
+                        showModelInstall = true
+                    }
+                } else if !appModel.isModelInitialized(for: chat) {
+                    ModelInitializationView(
+                        chat: chat,
+                        state: appModel.modelInitializationState(for: chat),
+                        message: appModel.modelInitializationMessages[chat.id],
+                        initializeAction: initializeModel,
+                        ejectAction: ejectModel
+                    ) {
+                        showSettings = true
+                    }
+                } else {
+                    ChatTranscriptView(chat, isComposerFocused: isComposerFocused)
                 }
-            } else if !appModel.isInferenceBackendAvailable {
-                MissingInferenceBackend(chat) {
-                    showModelInstall = true
-                }
-            } else if !appModel.isModelInitialized(for: chat) {
-                ModelInitializationView(
-                    chat: chat,
-                    state: appModel.modelInitializationState(for: chat),
-                    message: appModel.modelInitializationMessages[chat.id],
-                    initializeAction: initializeModel,
-                    ejectAction: ejectModel
-                ) {
-                    showSettings = true
-                }
-            } else {
-                ChatTranscriptView(chat, isComposerFocused: isComposerFocused)
             }
+#if !os(visionOS)
+            .scrollDismissesKeyboard(.interactively)
+#endif
+            .contentShape(.rect)
+            .onTapGesture {
+                isComposerFocused = false
+            }
+            // Covers the empty states, which have nothing to scroll
+            .gesture(
+                DragGesture(minimumDistance: 20)
+                    .onEnded {
+                        if $0.translation.height > 0 {
+                            isComposerFocused = false
+                        }
+                    }
+            )
             
             let stopAction = appModel.isGenerating ? appModel.stopGenerating : nil
             
