@@ -13,12 +13,9 @@ struct DownloadableModelCard: View {
     }
     
     var body: some View {
-        let downloadState = appModel.downloadStateEntry(for: model.fileName).state
+        let downloadState = appModel.latestDownloadState(for: model)
         
-        let isDownloaded = appModel.modelFiles.contains {
-            $0.fileName == model.fileName && $0.isAvailableLocally
-        }
-        
+        let isDownloaded = appModel.isDownloaded(model)
         let capacityErrorMessage = appModel.downloadCapacityErrorMessage(for: model)
         
         HStack {
@@ -60,7 +57,7 @@ struct DownloadableModelCard: View {
             
             Spacer()
             
-            if isDownloaded {
+            if isDownloaded && !model.supportsVersionSelection && downloadState?.isDownloading != true {
                 SFButton("checkmark") {}
                     .foregroundStyle(.green)
                     .headline()
@@ -78,7 +75,9 @@ struct DownloadableModelCard: View {
                         await prepareDownload()
                     }
                 } label: {
-                    Image(systemName: "arrow.down")
+                    // Stays tappable so other versions can still be downloaded
+                    Label(isDownloaded ? "Versions" : "Download", systemImage: isDownloaded ? "checkmark" : "arrow.down")
+                        .labelStyle(.iconOnly)
                 }
                 .disabled((capacityErrorMessage != nil && !model.supportsVersionSelection) || isCheckingNotForAllAudiences)
 #if !os(visionOS)

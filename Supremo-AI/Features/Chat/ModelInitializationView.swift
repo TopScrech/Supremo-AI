@@ -4,6 +4,7 @@ struct ModelInitializationView: View {
     let chat: ChatConfiguration
     let state: ModelInitializationState
     let message: String?
+    let progress: Double?
     let initializeAction: () -> Void
     let ejectAction: () -> Void
     let editAction: () -> Void
@@ -14,17 +15,19 @@ struct ModelInitializationView: View {
         } description: {
             Text(description)
         } actions: {
-            HStack {
-                Button("Chat Settings", systemImage: "slider.horizontal.3", action: editAction)
-                    .disabled(state == .initializing)
+            if state == .initializing {
+                ModelInitializationProgressView(progress)
+            } else {
+                HStack {
+                    Button("Chat Settings", systemImage: "slider.horizontal.3", action: editAction)
 #if !os(visionOS)
-                    .buttonStyle(.glass)
+                        .buttonStyle(.glass)
 #endif
-                Button(buttonTitle, systemImage: buttonImage, action: initializeAction)
-                    .disabled(state == .initializing)
+                    Button(buttonTitle, systemImage: buttonImage, action: initializeAction)
 #if !os(visionOS)
-                    .buttonStyle(.glassProminent)
+                        .buttonStyle(.glassProminent)
 #endif
+                }
             }
         }
     }

@@ -25,15 +25,22 @@ final class BackgroundModelDownloadScheduler {
         }
         
         let taskID = Self.taskIdentifierPrefix + UUID().uuidString
-        registerContinuedProcessingTask(taskID: taskID, handler: handler)
-        submitContinuedProcessingTask(taskID: taskID, title: title, subtitle: subtitle)
+        
+        guard registerContinuedProcessingTask(taskID: taskID, handler: handler) else {
+            Task { @MainActor in
+                _ = await handler(Progress(totalUnitCount: 1))
+            }
+            return
+        }
+        
+        submitContinuedProcessingTask(taskID: taskID, title: title, subtitle: subtitle, handler: handler)
     }
     
     @available(iOS 26, *)
     private func registerContinuedProcessingTask(
         taskID: String,
         handler: @escaping @MainActor @Sendable (Progress) async -> Bool
-    ) {
+    ) -> Bool {
         let didRegister = BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
             guard let task = task as? BGContinuedProcessingTask else {
                 task.setTaskCompleted(success: false)
@@ -54,10 +61,17 @@ final class BackgroundModelDownloadScheduler {
         if !didRegister {
             logger.error("Failed to register model download continued processing task")
         }
+        
+        return didRegister
     }
     
     @available(iOS 26, *)
-    private func submitContinuedProcessingTask(taskID: String, title: String, subtitle: String) {
+    private func submitContinuedProcessingTask(
+        taskID: String,
+        title: String,
+        subtitle: String,
+        handler: @escaping @MainActor @Sendable (Progress) async -> Bool
+    ) {
         let logger = logger
         
         Task.detached {
@@ -67,6 +81,8 @@ final class BackgroundModelDownloadScheduler {
                 try await BGTaskScheduler.shared.submitTaskRequest(request)
             } catch {
                 logger.error("Failed to submit model download continued processing task: \(error.localizedDescription)")
+                // Downloads in the foreground instead of leaving the model stuck at preparing
+                _ = await handler(Progress(totalUnitCount: 1))
             }
         }
     }

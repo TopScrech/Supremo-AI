@@ -19,7 +19,8 @@ struct ChatDetailView: View {
         
         VStack {
             Group {
-                if !chat.messages.isEmpty {
+                // One branch for empty and filled chats, so the first message doesn't replace the scroll view
+                if !chat.messages.isEmpty || appModel.canRunChat(chat) {
                     ChatTranscriptView(chat, isComposerFocused: isComposerFocused)
                 } else if !appModel.isModelReady(for: chat) {
                     MissingModelView(chat: chat) {
@@ -32,18 +33,17 @@ struct ChatDetailView: View {
                     MissingInferenceBackend(chat) {
                         showModelInstall = true
                     }
-                } else if !appModel.isModelInitialized(for: chat) {
+                } else {
                     ModelInitializationView(
                         chat: chat,
                         state: appModel.modelInitializationState(for: chat),
                         message: appModel.modelInitializationMessages[chat.id],
+                        progress: appModel.modelLoadProgress[chat.id],
                         initializeAction: initializeModel,
                         ejectAction: ejectModel
                     ) {
                         showSettings = true
                     }
-                } else {
-                    ChatTranscriptView(chat, isComposerFocused: isComposerFocused)
                 }
             }
 #if !os(visionOS)
@@ -72,11 +72,18 @@ struct ChatDetailView: View {
 #endif
             }
             
-            if !chat.messages.isEmpty && !appModel.canRunChat(chat) {
+            let loadProgress = appModel.modelLoadProgress[chat.id]
+            let isInitializing = appModel.modelInitializationState(for: chat) == .initializing
+            
+            if !chat.messages.isEmpty && (isInitializing || loadProgress != nil) {
+                ModelInitializationProgressView(loadProgress)
+                    .padding(.horizontal)
+            } else if !chat.messages.isEmpty && !appModel.canRunChat(chat) {
                 ChatUnavailableActionsView(
                     isModelReady: appModel.isModelReady(for: chat),
                     isInferenceBackendAvailable: appModel.isInferenceBackendAvailable,
                     initializationState: appModel.modelInitializationState(for: chat),
+                    initializationMessage: appModel.modelInitializationMessages[chat.id],
                     selectModelAction: selectModel,
                     installModelAction: {
                         showModelInstall = true
@@ -94,31 +101,31 @@ struct ChatDetailView: View {
             )
             .animation(.default, value: appModel.isGenerating)
             .disabled(!appModel.canRunChat(chat))
+            // Moves as a whole with the keyboard, otherwise the stop button appears below the text field
+            .geometryGroup()
         }
         .navigationTitle(chat.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem {
-                if !chat.messages.isEmpty {
-                    Button("Clear", systemImage: "eraser") {
-                        appModel.clearMessages(in: chat)
-                    }
-                }
-            }
-#if !os(visionOS)
-            ToolbarSpacer()
-#endif
             ToolbarItemGroup {
-                if appModel.isModelInitialized(for: chat) {
-                    Button("Eject Model", systemImage: "eject", action: ejectModel)
-                }
-                
-                Button("Install Model", systemImage: "arrow.down.circle") {
-                    showModelInstall = true
-                }
-                
                 Button("Edit Chat", systemImage: "slider.horizontal.3") {
                     showSettings = true
+                }
+                
+                Menu("More", systemImage: "ellipsis") {
+                    Button("Install Model", systemImage: "arrow.down.circle") {
+                        showModelInstall = true
+                    }
+                    
+                    Button("Eject Model", systemImage: "eject", action: ejectModel)
+                        .disabled(!appModel.isModelInitialized(for: chat))
+                    
+                    Divider()
+                    
+                    Button("Clear", systemImage: "eraser", role: .destructive) {
+                        appModel.clearMessages(in: chat)
+                    }
+                    .disabled(chat.messages.isEmpty)
                 }
             }
         }
