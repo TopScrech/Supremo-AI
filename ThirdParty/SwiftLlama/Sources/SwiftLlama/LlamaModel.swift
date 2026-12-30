@@ -4,9 +4,9 @@ import llama
 class LlamaModel {
     private let model: Model
     private let vocab: OpaquePointer
-    private let configuration: Configuration
+    private var configuration: Configuration
     private let context: OpaquePointer
-    private let sampler: UnsafeMutablePointer<llama_sampler>
+    private var sampler: UnsafeMutablePointer<llama_sampler>
     private var batch: Batch
     private var tokens: [Token]
     private var currentTokenPosition: Int32 = 0
@@ -17,7 +17,7 @@ class LlamaModel {
         generatedTokenCount < configuration.maxTokenCount && !ended
     }
 
-    init(path: String, configuration: Configuration = .init()) throws {
+    init(path: String, configuration: Configuration = .init(), onLoadProgress: (@Sendable (Double) -> Void)? = nil) throws {
         self.configuration = configuration
         llama_backend_init()
         llama_numa_init(GGML_NUMA_STRATEGY_DISABLED)
@@ -30,7 +30,21 @@ class LlamaModel {
             model_params.n_gpu_layers = 0
         #endif
 
-        guard let model = llama_model_load_from_file(path, model_params) else {
+        let progressReporter = onLoadProgress.map { LoadProgressReporter($0) }
+        if let progressReporter {
+            model_params.progress_callback_user_data = Unmanaged.passUnretained(progressReporter).toOpaque()
+            model_params.progress_callback = { progress, userData in
+                if let userData {
+                    Unmanaged<LoadProgressReporter>.fromOpaque(userData).takeUnretainedValue().report(progress)
+                }
+                return true
+            }
+        }
+
+        let loadedModel = withExtendedLifetime(progressReporter) {
+            llama_model_load_from_file(path, model_params)
+        }
+        guard let model = loadedModel else {
             throw SwiftLlamaError.others("Cannot load model at path \(path)")
         }
         self.model = model
@@ -47,13 +61,25 @@ class LlamaModel {
         self.tokens = []
         self.batch = llama_batch_init(Int32(configuration.batchSize * Configuration.historySize * 2), 0, 1)
 
-        self.sampler = llama_sampler_chain_init(llama_sampler_chain_default_params())
+        self.sampler = Self.makeSampler(for: configuration)
+
+        try checkContextLength(context: context, model: model)
+    }
+
+    /// Applies everything that doesn't need a reload, see `Configuration.requiresReload(for:)`
+    func update(_ configuration: Configuration) {
+        self.configuration = configuration
+        llama_sampler_free(sampler)
+        sampler = Self.makeSampler(for: configuration)
+    }
+
+    private static func makeSampler(for configuration: Configuration) -> UnsafeMutablePointer<llama_sampler> {
+        let sampler = llama_sampler_chain_init(llama_sampler_chain_default_params())!
         llama_sampler_chain_add(sampler, llama_sampler_init_top_k(Int32(configuration.topK)))
         llama_sampler_chain_add(sampler, llama_sampler_init_top_p(configuration.topP, 1))
         llama_sampler_chain_add(sampler, llama_sampler_init_temp(configuration.temperature))
         llama_sampler_chain_add(sampler, llama_sampler_init_dist(UInt32(configuration.seed)))
-
-        try checkContextLength(context: context, model: model)
+        return sampler
     }
 
     private func checkContextLength(context: Context, model: Model) throws {

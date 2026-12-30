@@ -33,6 +33,11 @@ public struct Configuration {
         self.maxTokenCount = maxTokenCount
         self.stopTokens = stopTokens
     }
+
+    /// Whether switching to another configuration needs the model and its context to be loaded again
+    public func requiresReload(for other: Configuration) -> Bool {
+        nCTX != other.nCTX || batchSize != other.batchSize || useMetal != other.useMetal
+    }
 }
 
 extension Configuration {

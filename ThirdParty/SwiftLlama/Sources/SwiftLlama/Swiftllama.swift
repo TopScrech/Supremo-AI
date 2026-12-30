@@ -4,7 +4,7 @@ import Combine
 
 public class SwiftLlama {
     private let model: LlamaModel
-    private let configuration: Configuration
+    private var configuration: Configuration
     private var contentStarted = false
     private var sessionSupport = false {
         didSet {
@@ -25,9 +25,17 @@ public class SwiftLlama {
     }
 
     public init(modelPath: String,
-                 modelConfiguration: Configuration = .init()) throws {
-        self.model = try LlamaModel(path: modelPath, configuration: modelConfiguration)
+                 modelConfiguration: Configuration = .init(),
+                 onLoadProgress: (@Sendable (Double) -> Void)? = nil) throws {
+        self.model = try LlamaModel(path: modelPath, configuration: modelConfiguration, onLoadProgress: onLoadProgress)
         self.configuration = modelConfiguration
+    }
+
+    /// Runs on the same actor as generation, so a response in progress is never changed midway
+    @SwiftLlamaActor
+    public func update(_ configuration: Configuration) {
+        self.configuration = configuration
+        model.update(configuration)
     }
     
     public func start(rawPrompt: String) async throws -> String {

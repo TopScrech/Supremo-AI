@@ -4,7 +4,7 @@ import OSLog
 
 protocol LocalInferenceEngine {
     var isAvailable: Bool { get }
-    func prepare(chat: ChatConfiguration) async throws
+    func prepare(chat: ChatConfiguration, onLoadProgress: @escaping @Sendable (Double) -> Void) async throws
     func eject(chat: ChatConfiguration) async
     func response(for prompt: String, chat: ChatConfiguration, context: [RAGDocument]) async throws -> String
     func responseStream(for prompt: String, chat: ChatConfiguration, context: [RAGDocument]) async throws -> AsyncThrowingStream<String, Error>
@@ -26,12 +26,16 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
     private static let swiftLlamaStore = SwiftLlamaModelStore()
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "AI-Chats", category: "LocalInferenceEngine")
     
-    func prepare(chat: ChatConfiguration) async throws {
+    func prepare(chat: ChatConfiguration, onLoadProgress: @escaping @Sendable (Double) -> Void) async throws {
         guard let modelURL = chat.modelFileURL else {
             throw InferenceEngineError.backendUnavailable
         }
         
-        try await Self.swiftLlamaStore.prepare(modelPath: modelURL.path(), configuration: swiftLlamaConfiguration(for: chat))
+        try await Self.swiftLlamaStore.prepare(
+            modelPath: modelURL.path(),
+            configuration: swiftLlamaConfiguration(for: chat),
+            onLoadProgress: onLoadProgress
+        )
     }
     
     func eject(chat: ChatConfiguration) async {

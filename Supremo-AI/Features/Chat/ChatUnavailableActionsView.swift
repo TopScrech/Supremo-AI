@@ -1,9 +1,10 @@
-import SwiftUI
+import ScrechKit
 
 struct ChatUnavailableActionsView: View {
     let isModelReady: Bool
     let isInferenceBackendAvailable: Bool
     let initializationState: ModelInitializationState
+    let initializationMessage: String?
     let selectModelAction: () -> Void
     let installModelAction: () -> Void
     let initializeAction: () -> Void
@@ -26,21 +27,26 @@ struct ChatUnavailableActionsView: View {
                     .buttonStyle(.glassProminent)
 #endif
             } else {
-                Button(initializationButtonTitle, systemImage: initializationButtonImage, action: initializeAction)
-                    .disabled(initializationState == .initializing)
+                VStack {
+                    if initializationState == .failed, let initializationMessage {
+                        Text(initializationMessage)
+                            .footnote()
+                            .secondary()
+                            .multilineTextAlignment(.center)
+                    }
+                    
+                    Button(initializationButtonTitle, systemImage: initializationButtonImage, action: initializeAction)
 #if !os(visionOS)
-                    .buttonStyle(.glassProminent)
+                        .buttonStyle(.glassProminent)
 #endif
+                }
+                .padding(.horizontal)
             }
         }
     }
     
     private var initializationButtonTitle: String {
-        switch initializationState {
-        case .failed: "Try Again"
-        case .initializing: "Initializing Model"
-        case .idle, .ready: "Initialize Model"
-        }
+        initializationState == .failed ? "Try Again" : "Initialize Model"
     }
     
     private var initializationButtonImage: String {

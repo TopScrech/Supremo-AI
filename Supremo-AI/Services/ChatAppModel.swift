@@ -9,8 +9,10 @@ final class ChatAppModel {
     var downloadableModels = ModelCatalog.featured
     var downloadStates: [String: DownloadState] = [:]
     var downloadCapacityErrorMessages: [String: String] = [:]
+    private var latestDownloadFileNames: [String: String] = [:]
     var modelInitializationStates: [UUID: ModelInitializationState] = [:]
     var modelInitializationMessages: [UUID: String] = [:]
+    var modelLoadProgress: [UUID: Double] = [:]
     var isGenerating = false
     var isTestingAllModels = false
     var testAllModelsStatus: String?
@@ -86,6 +88,17 @@ final class ChatAppModel {
         let entry = DownloadStateEntry(state: downloadStates[fileName])
         downloadStateEntries[fileName] = entry
         return entry
+    }
+    
+    /// The latest download started from a catalog model, which has the file name of the picked version
+    func latestDownloadState(for model: DownloadableModel) -> DownloadState? {
+        downloadStateEntry(for: latestDownloadFileNames[model.fileName] ?? model.fileName).state
+    }
+    
+    func isDownloaded(_ model: DownloadableModel) -> Bool {
+        modelFiles.contains {
+            $0.isAvailableLocally && ($0.fileName == model.fileName || catalogModel(for: $0.fileName)?.fileName == model.fileName)
+        }
     }
     
     private func resolvedDownloadCapacityErrorMessage(for model: DownloadableModel) -> String? {
@@ -222,11 +235,20 @@ final class ChatAppModel {
         updated.updatedAt = Date()
         chats[index] = updated
         selectedChatID = updated.id
-        if existingChat.modelFileID != updated.modelFileID || existingChat.settings != updated.settings {
+        persistStatus()
+        
+        let didChangeModel = existingChat.modelFileID != updated.modelFileID
+        let didChangeSettings = existingChat.settings != updated.settings
+        
+        if didChangeModel || (didChangeSettings && !isModelInitialized(for: updated)) {
             modelInitializationStates[updated.id] = .idle
             modelInitializationMessages[updated.id] = nil
+        } else if existingChat.settings.prediction.requiresReload(for: updated.settings.prediction), !isGenerating {
+            // Everything else is applied to the loaded model with the next message
+            Task {
+                await initializeModel(for: updated)
+            }
         }
-        persistStatus()
     }
     
     func isModelReady(for chat: ChatConfiguration) -> Bool {
@@ -257,7 +279,7 @@ final class ChatAppModel {
         initializationChat.modelFileURL = modelFiles.first { $0.id == initializationChat.modelFileID }?.localURL
         
         do {
-            try await inferenceEngine.prepare(chat: initializationChat)
+            try await loadModel(for: initializationChat)
             modelInitializationStates[chat.id] = .ready
             modelInitializationMessages[chat.id] = nil
             logger.info("Initialized model \(initializationChat.modelName)")
@@ -265,6 +287,35 @@ final class ChatAppModel {
             modelInitializationStates[chat.id] = .failed
             modelInitializationMessages[chat.id] = error.localizedDescription
             logger.error("\(error.localizedDescription)")
+        }
+    }
+    
+    private func loadModel(for chat: ChatConfiguration) async throws {
+        let (progressUpdates, continuation) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
+        
+        let progressTask = Task {
+            for await progress in progressUpdates {
+                modelLoadProgress[chat.id] = progress
+            }
+        }
+        
+        var loadError: Error?
+        
+        do {
+            try await inferenceEngine.prepare(chat: chat) {
+                continuation.yield($0)
+            }
+        } catch {
+            loadError = error
+        }
+        
+        // Waits for the last update so it can't arrive after the progress is cleared
+        continuation.finish()
+        await progressTask.value
+        modelLoadProgress[chat.id] = nil
+        
+        if let loadError {
+            throw loadError
         }
     }
     
@@ -373,6 +424,12 @@ final class ChatAppModel {
         }
         
         modelFiles.removeAll { $0.id == model.id }
+        
+        let downloadFileName = completeFileName(forPartialDownload: model)
+        if downloadStates[downloadFileName]?.isDownloading != true {
+            setDownloadState(nil, for: downloadFileName)
+        }
+        
         for index in chats.indices where chats[index].modelFileID == model.id {
             let fallbackModel = modelFiles.first { $0.isRunnableChatModel }
             chats[index].modelFileID = fallbackModel?.id
@@ -502,6 +559,10 @@ final class ChatAppModel {
             assistantMessageID = assistantMessage.id
             chats[chatIndex].messages.append(assistantMessage)
             chats[chatIndex].updatedAt = Date()
+            
+            // Reloads the model when another chat replaced it or its context settings changed
+            try await loadModel(for: generationChat)
+            try Task.checkCancellation()
             
             let responseStream = try await inferenceEngine.responseStream(for: trimmedPrompt, chat: generationChat, context: ragContext)
             for try await partialResponse in responseStream {
@@ -737,6 +798,15 @@ final class ChatAppModel {
             return
         }
         
+        guard downloadStates[model.fileName]?.isDownloading != true else { return }
+        
+        if let catalogModel = catalogModel(for: model.fileName) {
+            latestDownloadFileNames[catalogModel.fileName] = model.fileName
+        }
+        
+        // Shown right away, as the system can take a while to start the download
+        setDownloadState(DownloadState(totalBytes: model.sizeBytes, isDownloading: true), for: model.fileName)
+        
 #if os(iOS)
         if #available(iOS 26, *) {
             startContinuedProcessingDownload(model)
@@ -757,8 +827,6 @@ final class ChatAppModel {
     }
     
     private func performDownload(_ model: DownloadableModel, progress: Progress?) async -> Bool {
-        guard downloadStates[model.fileName]?.isDownloading != true else { return true }
-        
         await refreshDownloadSize(for: model)
         let currentModel = downloadableModels.first { $0.fileName == model.fileName } ?? model
         

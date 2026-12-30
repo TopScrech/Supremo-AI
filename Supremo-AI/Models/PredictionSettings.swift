@@ -12,4 +12,8 @@ struct PredictionSettings: Codable, Equatable {
     var addBosToken = false
     var addEosToken = false
     var parseSpecialTokens = true
+    
+    func requiresReload(for other: PredictionSettings) -> Bool {
+        contextLength != other.contextLength || batchSize != other.batchSize
+    }
 }
