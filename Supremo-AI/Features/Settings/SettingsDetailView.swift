@@ -13,7 +13,6 @@ struct SettingsDetailView: View {
         case .models: ModelsView()
         case .downloads: DownloadableModelList()
         case .shortcuts: ShortcutsInfoView()
-        case .fineTune: FineTuneView()
         }
     }
 }
