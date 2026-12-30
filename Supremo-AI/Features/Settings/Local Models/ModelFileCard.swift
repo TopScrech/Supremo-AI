@@ -52,6 +52,10 @@ struct ModelFileCard: View {
                         Label("Projector", systemImage: "photo")
                     }
                     
+                    if model.isReasoning {
+                        Label("Reasoning", systemImage: "brain")
+                    }
+                    
                     if ModelCatalog.legacyModel(for: completeFileName) != nil {
                         Label("Legacy", systemImage: "clock.arrow.circlepath")
                     }

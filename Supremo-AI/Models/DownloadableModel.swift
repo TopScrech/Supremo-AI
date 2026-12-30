@@ -10,6 +10,7 @@ struct DownloadableModel: Identifiable, Codable, Equatable {
     var sizeBytes: Int?
     var inference: InferenceKind
     var versionPrefix: String? = nil
+    var isReasoning = false
     
     var displaySize: String {
         if let sizeBytes {

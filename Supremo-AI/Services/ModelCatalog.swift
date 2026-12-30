@@ -6,28 +6,28 @@ struct ModelCatalog {
         model("Llama 3.2 Instruct 3B", url: "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF", versionPrefix: "Llama-3.2-3B-Instruct", inference: .llama),
         model("Llama 3.2 Instruct 1B", url: "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF", versionPrefix: "Llama-3.2-1B-Instruct", inference: .llama),
         // QAT entries must precede the regular ones, as the first matching file name prefix wins
-        model("Gemma 4 E2B QAT Mobile", url: "https://huggingface.co/unsloth/gemma-4-E2B-it-qat-mobile-GGUF", versionPrefix: "gemma-4-E2B-it-qat", inference: .gemma),
-        model("Gemma 4 E4B QAT Mobile", url: "https://huggingface.co/unsloth/gemma-4-E4B-it-qat-mobile-GGUF", versionPrefix: "gemma-4-E4B-it-qat", inference: .gemma),
-        model("Gemma 4 E2B Instruct", url: "https://lmstudio.ai/models/google/gemma-4-e2b", sourceURL: "https://huggingface.co/lmstudio-community/gemma-4-E2B-it-GGUF", versionPrefix: "gemma-4-E2B-it", inference: .gemma),
-        model("Gemma 4 E4B Instruct", url: "https://lmstudio.ai/models/google/gemma-4-e4b", sourceURL: "https://huggingface.co/lmstudio-community/gemma-4-E4B-it-GGUF", versionPrefix: "gemma-4-E4B-it", inference: .gemma),
+        model("Gemma 4 E2B QAT Mobile", url: "https://huggingface.co/unsloth/gemma-4-E2B-it-qat-mobile-GGUF", versionPrefix: "gemma-4-E2B-it-qat", inference: .gemma, isReasoning: true),
+        model("Gemma 4 E4B QAT Mobile", url: "https://huggingface.co/unsloth/gemma-4-E4B-it-qat-mobile-GGUF", versionPrefix: "gemma-4-E4B-it-qat", inference: .gemma, isReasoning: true),
+        model("Gemma 4 E2B Instruct", url: "https://lmstudio.ai/models/google/gemma-4-e2b", sourceURL: "https://huggingface.co/lmstudio-community/gemma-4-E2B-it-GGUF", versionPrefix: "gemma-4-E2B-it", inference: .gemma, isReasoning: true),
+        model("Gemma 4 E4B Instruct", url: "https://lmstudio.ai/models/google/gemma-4-e4b", sourceURL: "https://huggingface.co/lmstudio-community/gemma-4-E4B-it-GGUF", versionPrefix: "gemma-4-E4B-it", inference: .gemma, isReasoning: true),
         model("Gemma 3 12B Instruct", url: "https://lmstudio.ai/models/google/gemma-3-12b", sourceURL: "https://huggingface.co/lmstudio-community/gemma-3-12b-it-GGUF", versionPrefix: "gemma-3-12b-it", inference: .gemma),
         model("Gemma 3 4B Instruct", url: "https://lmstudio.ai/models/google/gemma-3-4b", sourceURL: "https://huggingface.co/lmstudio-community/gemma-3-4b-it-GGUF", versionPrefix: "gemma-3-4b-it", inference: .gemma),
         model("Gemma 3 1B Instruct", url: "https://lmstudio.ai/models/google/gemma-3-1b", sourceURL: "https://huggingface.co/lmstudio-community/gemma-3-1B-it-qat-GGUF", versionPrefix: "gemma-3-1b-it", inference: .gemma),
-        model("Qwen3.6 35B A3B", url: "https://huggingface.co/bartowski/Qwen_Qwen3.6-35B-A3B-GGUF", versionPrefix: "Qwen_Qwen3.6-35B-A3B", inference: .qwen),
-        model("Qwen3.5 0.8B", url: "https://huggingface.co/lmstudio-community/Qwen3.5-0.8B-GGUF", versionPrefix: "Qwen3.5-0.8B", inference: .qwen),
-        model("Qwen3.5 2B", url: "https://huggingface.co/lmstudio-community/Qwen3.5-2B-GGUF", versionPrefix: "Qwen3.5-2B", inference: .qwen),
-        model("Qwen3.5 4B", url: "https://huggingface.co/lmstudio-community/Qwen3.5-4B-GGUF", versionPrefix: "Qwen3.5-4B", inference: .qwen),
-        model("Qwen3.5 9B", url: "https://lmstudio.ai/models/qwen/qwen3.5-9b", sourceURL: "https://huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF", versionPrefix: "Qwen3.5-9B", inference: .qwen),
-        model("DeepSeek R1 0528 Qwen3 8B", url: "https://huggingface.co/guynich/DeepSeek-R1-0528-Qwen3-8B_Q4_K_M", versionPrefix: "deepseek-r1-0528-qwen3-8b", inference: .deepseek),
-        model("Nemotron 3 Nano 4B", url: "https://huggingface.co/lmstudio-community/NVIDIA-Nemotron-3-Nano-4B-GGUF", versionPrefix: "NVIDIA-Nemotron-3-Nano-4B", inference: .nemotron),
+        model("Qwen3.6 35B A3B", url: "https://huggingface.co/bartowski/Qwen_Qwen3.6-35B-A3B-GGUF", versionPrefix: "Qwen_Qwen3.6-35B-A3B", inference: .qwen, isReasoning: true),
+        model("Qwen3.5 0.8B", url: "https://huggingface.co/lmstudio-community/Qwen3.5-0.8B-GGUF", versionPrefix: "Qwen3.5-0.8B", inference: .qwen, isReasoning: true),
+        model("Qwen3.5 2B", url: "https://huggingface.co/lmstudio-community/Qwen3.5-2B-GGUF", versionPrefix: "Qwen3.5-2B", inference: .qwen, isReasoning: true),
+        model("Qwen3.5 4B", url: "https://huggingface.co/lmstudio-community/Qwen3.5-4B-GGUF", versionPrefix: "Qwen3.5-4B", inference: .qwen, isReasoning: true),
+        model("Qwen3.5 9B", url: "https://lmstudio.ai/models/qwen/qwen3.5-9b", sourceURL: "https://huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF", versionPrefix: "Qwen3.5-9B", inference: .qwen, isReasoning: true),
+        model("DeepSeek R1 0528 Qwen3 8B", url: "https://huggingface.co/guynich/DeepSeek-R1-0528-Qwen3-8B_Q4_K_M", versionPrefix: "deepseek-r1-0528-qwen3-8b", inference: .deepseek, isReasoning: true),
+        model("Nemotron 3 Nano 4B", url: "https://huggingface.co/lmstudio-community/NVIDIA-Nemotron-3-Nano-4B-GGUF", versionPrefix: "NVIDIA-Nemotron-3-Nano-4B", inference: .nemotron, isReasoning: true),
         model("LFM2.5 1.2B Instruct", url: "https://huggingface.co/lmstudio-community/LFM2.5-1.2B-Instruct-GGUF", versionPrefix: "LFM2.5-1.2B-Instruct", inference: .lfm2),
-        model("LFM2.5 2.6B", url: "https://huggingface.co/lmstudio-community/LFM2.5-2.6B-GGUF", versionPrefix: "LFM2.5-2.6B", inference: .lfm2),
+        model("LFM2.5 2.6B", url: "https://huggingface.co/lmstudio-community/LFM2.5-2.6B-GGUF", versionPrefix: "LFM2.5-2.6B", inference: .lfm2, isReasoning: true),
         model("RNJ 1 Instruct", url: "https://huggingface.co/lmstudio-community/rnj-1-instruct-GGUF", versionPrefix: "rnj-1-instruct", inference: .gemma),
         model("Ministral 3 3B Instruct", url: "https://huggingface.co/lmstudio-community/Ministral-3-3B-Instruct-2512-GGUF", versionPrefix: "Ministral-3-3B-Instruct-2512", inference: .mistral),
-        model("Phi-4 Mini Reasoning", url: "https://huggingface.co/lmstudio-community/Phi-4-mini-reasoning-GGUF", versionPrefix: "Phi-4-mini-reasoning", inference: .phi),
-        model("Phi-4 Reasoning Plus", url: "https://huggingface.co/lmstudio-community/Phi-4-reasoning-plus-GGUF", versionPrefix: "Phi-4-reasoning-plus", inference: .phi),
+        model("Phi-4 Mini Reasoning", url: "https://huggingface.co/lmstudio-community/Phi-4-mini-reasoning-GGUF", versionPrefix: "Phi-4-mini-reasoning", inference: .phi, isReasoning: true),
+        model("Phi-4 Reasoning Plus", url: "https://huggingface.co/lmstudio-community/Phi-4-reasoning-plus-GGUF", versionPrefix: "Phi-4-reasoning-plus", inference: .phi, isReasoning: true),
         model("Phi-4", url: "https://huggingface.co/lmstudio-community/phi-4-GGUF", versionPrefix: "phi-4", inference: .phi),
-        model("GPT OSS 20B", url: "https://lmstudio.ai/models/openai/gpt-oss-20b", sourceURL: "https://huggingface.co/lmstudio-community/gpt-oss-20b-GGUF", versionPrefix: "gpt-oss-20b", inference: .gptOSS),
+        model("GPT OSS 20B", url: "https://lmstudio.ai/models/openai/gpt-oss-20b", sourceURL: "https://huggingface.co/lmstudio-community/gpt-oss-20b-GGUF", versionPrefix: "gpt-oss-20b", inference: .gptOSS, isReasoning: true),
         model("Moondream 2", url: "https://huggingface.co/moondream/moondream2-gguf", versionPrefix: "moondream2-text-model", inference: .moondream)
     ]
     
@@ -46,7 +46,13 @@ struct ModelCatalog {
         }
     }
     
-    private static func model(_ family: String, url: String, sourceURL: String? = nil, versionPrefix: String, inference: InferenceKind) -> DownloadableModel {
+    static func model(for fileName: String) -> DownloadableModel? {
+        featured.first {
+            $0.fileName == fileName || $0.matchesVersionFileName(fileName)
+        } ?? legacyModel(for: fileName)
+    }
+    
+    private static func model(_ family: String, url: String, sourceURL: String? = nil, versionPrefix: String, inference: InferenceKind, isReasoning: Bool = false) -> DownloadableModel {
         guard let url = URL(string: url) else {
             preconditionFailure("Invalid model URL")
         }
@@ -58,6 +64,9 @@ struct ModelCatalog {
 
             return url
         }
-        return DownloadableModel(family, url: url, sourceURL: sourceURL, versionPrefix: versionPrefix, inference: inference)
+        
+        var model = DownloadableModel(family, url: url, sourceURL: sourceURL, versionPrefix: versionPrefix, inference: inference)
+        model.isReasoning = isReasoning
+        return model
     }
 }
