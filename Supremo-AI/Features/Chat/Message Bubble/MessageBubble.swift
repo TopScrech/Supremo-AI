@@ -21,7 +21,11 @@ struct MessageBubble: View {
                             .secondary()
                     }
                     
-                    MessageContent(message: message, style: style)
+                    if message.role == .assistant && message.text.isEmpty {
+                        TypingIndicatorView()
+                    } else {
+                        MessageContent(message: message, style: style)
+                    }
                 }
                 .padding()
                 .background(backgroundStyle)
