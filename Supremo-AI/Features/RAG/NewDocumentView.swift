@@ -1,11 +1,16 @@
 import SwiftUI
 
 struct NewDocumentView: View {
-    @Environment(ChatAppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
+    
+    @Binding private var documents: [RAGDocument]
+    
     @State private var title = ""
     @State private var text = ""
-    let chat: ChatConfiguration
+    
+    init(_ documents: Binding<[RAGDocument]>) {
+        _documents = documents
+    }
     
     var body: some View {
         Form {
@@ -24,7 +29,7 @@ struct NewDocumentView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Add", systemImage: "checkmark") {
-                    appModel.addDocument(title: title, text: text, to: chat)
+                    documents.append(RAGDocument(title: title, text: text))
                     dismiss()
                 }
                 .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
