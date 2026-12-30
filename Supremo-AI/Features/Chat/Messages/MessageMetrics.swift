@@ -13,9 +13,6 @@ struct MessageMetrics: View {
     
     var body: some View {
         Text("\(totalTokens) tokens")
-            .caption()
-            .secondary()
-            .padding(.horizontal)
             .monospacedDigit()
     }
 }

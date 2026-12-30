@@ -30,13 +30,6 @@ struct ChatSettingsEditor: View {
                 SettingSlider("Creativity", value: $draft.settings.sampling.temperature, in: 0...2)
                 
                 Toggle("Remember earlier messages", isOn: $draft.settings.includesChatHistory)
-                
-                Picker("Chat Style", selection: $draft.settings.style) {
-                    ForEach(ChatStyle.allCases) {
-                        Text($0.label)
-                            .tag($0)
-                    }
-                }
             }
             
             DocumentsView($draft)

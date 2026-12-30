@@ -167,6 +167,15 @@ class LlamaModel {
 
     /// Convert a sampled token to a Swift String (valid UTF-8, no interleaved \0 bytes).
     private func tokenToString(token: llama_token) -> String {
+        let text = tokenToString(token: token, special: false)
+        guard text.isEmpty else { return text }
+
+        // Special tokens are hidden, except those separating Gemma's reasoning from its answer
+        let specialText = tokenToString(token: token, special: true)
+        return ["<|channel>", "<channel|>"].contains(specialText) ? specialText : ""
+    }
+
+    private func tokenToString(token: llama_token, special: Bool) -> String {
         var cap: Int32 = 32
         var buf = [CChar](repeating: 0, count: Int(cap))
 
@@ -174,7 +183,7 @@ class LlamaModel {
         var written = buf.withUnsafeMutableBufferPointer { p -> Int32 in
             guard let base = p.baseAddress else { return 0 }
             // Use the signature your llama module exposes (this matches your previous use: 6 args)
-            return llama_token_to_piece(vocab, token, base, cap, 0, false)
+            return llama_token_to_piece(vocab, token, base, cap, 0, special)
         }
 
         // If negative, allocate required size and retry
@@ -183,7 +192,7 @@ class LlamaModel {
             buf = [CChar](repeating: 0, count: Int(cap))
             written = buf.withUnsafeMutableBufferPointer { p -> Int32 in
                 guard let base = p.baseAddress else { return 0 }
-                return llama_token_to_piece(vocab, token, base, cap, 0, false)
+                return llama_token_to_piece(vocab, token, base, cap, 0, special)
             }
         }
 
