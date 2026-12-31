@@ -8,6 +8,7 @@ protocol LocalInferenceEngine {
     func eject(chat: ChatConfiguration) async
     func response(for prompt: String, chat: ChatConfiguration, context: [RAGDocument]) async throws -> String
     func responseStream(for prompt: String, chat: ChatConfiguration, context: [RAGDocument]) async throws -> AsyncThrowingStream<String, Error>
+    func title(for message: String, chat: ChatConfiguration) async throws -> String?
 }
 
 enum InferenceEngineError: LocalizedError {
@@ -63,6 +64,39 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
         let messages = conversation(endingWith: prompt, chat: chat, context: context)
         
         return try await swiftLlamaResponseStream(for: messages, chat: chat, modelURL: modelURL)
+    }
+    
+    func title(for message: String, chat: ChatConfiguration) async throws -> String? {
+        guard let modelURL = chat.modelFileURL else {
+            throw InferenceEngineError.backendUnavailable
+        }
+        
+        // Only settings that don't reload the model are changed
+        var titleChat = chat
+        titleChat.settings.isThinkingEnabled = false
+        titleChat.settings.prompt.systemPrompt = ChatTitleFormatter.instructions
+        titleChat.settings.sampling.temperature = 0.3
+        titleChat.settings.prediction.maxOutputTokens = 32
+        
+        let messages = [PromptMessage(text: ChatTitleFormatter.prompt(for: message))]
+        let response = try await Self.swiftLlamaStore.response(
+            modelPath: modelURL.path(),
+            configuration: swiftLlamaConfiguration(for: titleChat),
+            prompt: formattedSwiftLlamaPrompt(messages, chat: titleChat) + finishedReasoning(for: titleChat)
+        )
+        
+        return ChatTitleFormatter.cleaned(cleanedSwiftLlamaOutput(response))
+    }
+    
+    /// Starts a reply after its reasoning, for models that would otherwise reason about a title first
+    private func finishedReasoning(for chat: ChatConfiguration) -> String {
+        let format = chat.settings.prompt.promptFormat
+        
+        if chat.settings.inference == .gptOSS || format.contains("<|start|>") {
+            return "<|channel|>final<|message|>"
+        }
+        
+        return format.contains("</think>") || chat.settings.inference == .deepseek ? "<think>\n\n</think>\n\n" : ""
     }
     
     private func swiftLlamaResponse(for messages: [PromptMessage], chat: ChatConfiguration, modelURL: URL) async throws -> String {

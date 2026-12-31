@@ -1,4 +1,11 @@
-/// Where a chat's name came from, a custom one is never replaced
+/// Where a chat's name came from
 enum ChatTitleSource: String, Codable {
-    case placeholder, automatic, custom
+    /// The name every new chat starts with
+    case placeholder
+    /// The beginning of the first message
+    case automatic
+    /// Written by the chat's model
+    case generated
+    /// Typed by the user, never replaced
+    case custom
 }
