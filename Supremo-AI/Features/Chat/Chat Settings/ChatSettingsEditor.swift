@@ -30,6 +30,10 @@ struct ChatSettingsEditor: View {
                 SettingSlider("Creativity", value: $draft.settings.sampling.temperature, in: 0...2)
                 
                 Toggle("Remember earlier messages", isOn: $draft.settings.includesChatHistory)
+                
+                if draft.settings.supportsThinkingSwitch {
+                    Toggle("Think before answering", isOn: $draft.settings.isThinkingEnabled)
+                }
             }
             
             DocumentsView($draft)

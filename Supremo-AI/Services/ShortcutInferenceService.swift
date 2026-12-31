@@ -34,6 +34,8 @@ struct ShortcutInferenceService {
         chat.modelFileID = model.id
         chat.modelName = model.displayName
         chat.modelFileURL = modelURL
+        // Shortcuts only return the answer, so reasoning would just make them slower
+        chat.settings.isThinkingEnabled = false
 
         let context = chat.settings.rag.isEnabled ? ragIndexer.rankedContext(
             for: trimmedPrompt,

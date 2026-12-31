@@ -23,6 +23,8 @@ enum InferenceEngineError: LocalizedError {
 
 struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
     let isAvailable = true
+    /// Reasoning counts as output, without extra room it could leave none for the answer
+    private static let thinkingTokenAllowance = 2048
     private static let swiftLlamaStore = SwiftLlamaModelStore()
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "AI-Chats", category: "LocalInferenceEngine")
     
@@ -122,7 +124,7 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
             temperature: Float(chat.settings.sampling.temperature),
             batchSize: chat.settings.prediction.batchSize,
             useMetal: false,
-            maxTokenCount: chat.settings.prediction.maxOutputTokens,
+            maxTokenCount: chat.settings.prediction.maxOutputTokens + (isThinking(in: chat) ? Self.thinkingTokenAllowance : 0),
             stopTokens: swiftLlamaStopTokens(for: chat)
         )
     }
@@ -135,14 +137,21 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
             return formattedPrompt
         }
         
-        return PromptFormatter.format(promptFormat(for: chat), systemPrompt: systemPrompt, prompt: prompt)
+        // Gemma 4 looks for this token on the first line of its system turn
+        let instructions = isThinking(in: chat) ? "<|think|>\n\(systemPrompt)" : systemPrompt
+        return PromptFormatter.format(promptFormat(for: chat), systemPrompt: instructions, prompt: prompt)
+    }
+    
+    private func isThinking(in chat: ChatConfiguration) -> Bool {
+        chat.settings.isThinkingEnabled && chat.settings.supportsThinkingSwitch
     }
     
     private func promptFormat(for chat: ChatConfiguration) -> String {
         let format = chat.settings.prompt.promptFormat
         
-        // Only larger Gemma 4 models expect the empty thought, it makes E2B and E4B write their reasoning as the answer
-        guard ["E2B", "E4B"].contains(where: chat.modelName.localizedCaseInsensitiveContains) else { return format }
+        // The empty thought turns thinking off for larger Gemma 4 models, but makes E2B and E4B write their reasoning as the answer
+        let isSmallModel = ["E2B", "E4B"].contains(where: chat.modelName.localizedCaseInsensitiveContains)
+        guard isThinking(in: chat) || isSmallModel else { return format }
         return format.replacing("<|channel>thought\n<channel|>", with: "")
     }
     

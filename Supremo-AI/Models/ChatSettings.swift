@@ -9,9 +9,15 @@ struct ChatSettings: Codable, Equatable {
     var style = ChatStyle.balanced
     var modelSettingsTemplate = "Llama 3 Instruct"
     var includesChatHistory = true
+    var isThinkingEnabled = true
+    
+    /// Gemma 4 is the only supported family that reasons on request
+    var supportsThinkingSwitch: Bool {
+        prompt.promptFormat.contains("<|turn>user")
+    }
     
     enum CodingKeys: String, CodingKey {
-        case inference, prediction, sampling, prompt, rag, style, modelSettingsTemplate, includesChatHistory
+        case inference, prediction, sampling, prompt, rag, style, modelSettingsTemplate, includesChatHistory, isThinkingEnabled
     }
     
     init() {}
@@ -26,5 +32,6 @@ struct ChatSettings: Codable, Equatable {
         style = try container.decodeIfPresent(ChatStyle.self, forKey: .style) ?? .balanced
         modelSettingsTemplate = try container.decodeIfPresent(String.self, forKey: .modelSettingsTemplate) ?? "Llama 3 Instruct"
         includesChatHistory = try container.decodeIfPresent(Bool.self, forKey: .includesChatHistory) ?? true
+        isThinkingEnabled = try container.decodeIfPresent(Bool.self, forKey: .isThinkingEnabled) ?? true
     }
 }

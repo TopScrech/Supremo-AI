@@ -27,6 +27,10 @@ struct PromptComposerView: View {
             HStack {
                 ComposerModelMenu(chat: chat, isDisabled: isResponding, getModelsAction: getModelsAction)
                 
+                if chat.settings.supportsThinkingSwitch {
+                    ComposerThinkingButton(chat: chat, isDisabled: isResponding)
+                }
+                
                 Spacer()
                 
                 // One button that changes, so nothing moves when a reply starts or ends
