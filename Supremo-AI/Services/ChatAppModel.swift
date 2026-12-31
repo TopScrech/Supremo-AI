@@ -275,6 +275,12 @@ final class ChatAppModel {
         modelInitializationStates[chat.id] = .initializing
         modelInitializationMessages[chat.id] = nil
         
+        if chats[chatIndex].settings.prompt.isUnconfigured,
+           let model = modelFiles.first(where: { $0.id == chats[chatIndex].modelFileID }) {
+            chats[chatIndex].applyAutomaticTemplate(for: ggufTemplateEnrichedModel(model))
+            persistStatus()
+        }
+        
         var initializationChat = chats[chatIndex]
         initializationChat.modelFileURL = modelFiles.first { $0.id == initializationChat.modelFileID }?.localURL
         
@@ -444,6 +450,8 @@ final class ChatAppModel {
             let fallbackModel = modelFiles.first { $0.isRunnableChatModel }
             chats[index].modelFileID = fallbackModel?.id
             chats[index].modelName = fallbackModel?.displayName ?? "No model selected"
+            // The next model's format is applied when it loads
+            chats[index].settings.prompt.promptFormat = PromptSettings().promptFormat
             chats[index].updatedAt = Date()
         }
         
