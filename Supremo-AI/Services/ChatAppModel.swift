@@ -28,6 +28,7 @@ final class ChatAppModel {
     private var huggingFaceMetadataCache: [String: HuggingFaceModelMetadata] = [:]
     private var generationTask: Task<Void, Never>?
     private var typingTask: Task<Void, Never>?
+    @ObservationIgnored private var titleTask: Task<Void, Never>?
     @ObservationIgnored private var testAllModelsTask: Task<Void, Never>?
     @ObservationIgnored private var downloadStateEntries: [String: DownloadStateEntry] = [:]
     
@@ -303,6 +304,8 @@ final class ChatAppModel {
     }
     
     private func loadModel(for chat: ChatConfiguration) async throws {
+        await cancelTitle()
+        
         let (progressUpdates, continuation) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
         
         let progressTask = Task {
@@ -334,6 +337,7 @@ final class ChatAppModel {
     func ejectModel(for chat: ChatConfiguration) async {
         var ejectionChat = chat
         ejectionChat.modelFileURL = modelFiles.first { $0.id == chat.modelFileID }?.localURL
+        await cancelTitle()
         await inferenceEngine.eject(chat: ejectionChat)
         modelInitializationStates[chat.id] = .idle
         modelInitializationMessages[chat.id] = nil
@@ -557,23 +561,29 @@ final class ChatAppModel {
         }
     }
     
-    /// Shows the shortened first message right away and replaces it once a better name is ready
-    private func nameChat(at index: Int) {
-        guard chats[index].titleSource == .placeholder else { return }
-        chats[index].applyAutomaticTitle()
+    /// Asks the chat's loaded model for a name, once it has nothing else to do
+    private func generateTitle(for chat: ChatConfiguration) {
+        guard let currentChat = chats.first(where: { $0.id == chat.id }),
+              let message = currentChat.messageNeedingTitle else { return }
         
-        let chat = chats[index]
-        guard let message = chat.messages.first(where: { $0.role == .user })?.text,
-              ChatTitleGenerator.canImproveTitle(for: message) else { return }
-        
-        Task {
-            guard let title = await ChatTitleGenerator.generated(for: message),
-                  let index = chats.firstIndex(where: { $0.id == chat.id }),
-                  chats[index].titleSource == .automatic, chats[index].title == chat.title else { return }
+        titleTask = Task {
+            let title = try? await inferenceEngine.title(for: message, chat: chat)
             
-            chats[index].title = title
+            // A canceled title is tried again after the next reply
+            guard !Task.isCancelled,
+                  let index = chats.firstIndex(where: { $0.id == chat.id }),
+                  chats[index].titleSource == .automatic, chats[index].title == currentChat.title else { return }
+            
+            chats[index].title = title ?? currentChat.title
+            chats[index].titleSource = .generated
             persistStatus()
         }
+    }
+    
+    private func cancelTitle() async {
+        titleTask?.cancel()
+        await titleTask?.value
+        titleTask = nil
     }
     
     private func runPrompt(_ prompt: String, useRAG: Bool) async {
@@ -590,7 +600,7 @@ final class ChatAppModel {
         
         let userMessage = ChatMessage(role: .user, text: trimmedPrompt)
         chats[chatIndex].messages.append(userMessage)
-        nameChat(at: chatIndex)
+        chats[chatIndex].applyAutomaticTitle()
         chats[chatIndex].updatedAt = Date()
         isGenerating = true
         persistStatus()
@@ -635,6 +645,7 @@ final class ChatAppModel {
             completeMessageGeneration(assistantMessageID, in: chatSnapshot.id)
             updateChatTimestamp(chatSnapshot.id)
             logger.info("Generated streaming response")
+            generateTitle(for: generationChat)
         } catch is CancellationError {
             completeMessageGeneration(assistantMessageID, in: chatSnapshot.id)
             updateChatTimestamp(chatSnapshot.id)

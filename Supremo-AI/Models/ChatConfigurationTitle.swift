@@ -6,11 +6,17 @@ extension ChatConfiguration {
     mutating func applyAutomaticTitle() {
         guard titleSource == .placeholder, let message = messages.first(where: { $0.role == .user }) else { return }
         
-        let shortenedTitle = ChatTitleGenerator.shortened(message.text)
+        let shortenedTitle = ChatTitleFormatter.shortened(message.text)
         guard !shortenedTitle.isEmpty else { return }
         
         title = shortenedTitle
         titleSource = .automatic
+    }
+    
+    /// The first message when its shortened version could still get a better name
+    var messageNeedingTitle: String? {
+        guard titleSource == .automatic, title.hasSuffix("…") else { return nil }
+        return messages.first { $0.role == .user }?.text
     }
     
     /// Lets the next message name the chat again
