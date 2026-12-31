@@ -11,12 +11,17 @@ struct CopyButton: View {
     @State private var isCopied = false
     
     var body: some View {
-        Button(isCopied ? "Copied" : "Copy", systemImage: isCopied ? "checkmark" : "square.on.square") {
-            Pasteboard.copy(text)
-            copyCount += 1
+        Button(action: copy) {
+            ZStack {
+                // The larger symbol keeps the frame, so nothing around the button moves
+                Image(systemName: "square.on.square")
+                    .hidden()
+                
+                Image(systemName: isCopied ? "checkmark" : "square.on.square")
+            }
         }
         .buttonStyle(.plain)
-        .labelStyle(.iconOnly)
+        .accessibilityLabel(isCopied ? "Copied" : "Copy")
         .caption()
         .secondary()
         .contentTransition(.symbolEffect(.replace))
@@ -31,5 +36,10 @@ struct CopyButton: View {
                 isCopied = false
             }
         }
+    }
+    
+    private func copy() {
+        Pasteboard.copy(text)
+        copyCount += 1
     }
 }
