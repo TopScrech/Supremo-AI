@@ -51,8 +51,8 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
             throw InferenceEngineError.backendUnavailable
         }
         
-        let input = promptWithRAG(prompt: prompt, context: context)
-        return try await swiftLlamaResponse(for: input, chat: chat, modelURL: modelURL)
+        let messages = [PromptMessage(text: promptWithRAG(prompt: prompt, context: context))]
+        return try await swiftLlamaResponse(for: messages, chat: chat, modelURL: modelURL)
     }
     
     func responseStream(for prompt: String, chat: ChatConfiguration, context: [RAGDocument]) async throws -> AsyncThrowingStream<String, Error> {
@@ -60,14 +60,14 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
             throw InferenceEngineError.backendUnavailable
         }
         
-        let input = promptWithChatHistory(currentPrompt: prompt, chat: chat, context: context)
+        let messages = conversation(endingWith: prompt, chat: chat, context: context)
         
-        return try await swiftLlamaResponseStream(for: input, chat: chat, modelURL: modelURL)
+        return try await swiftLlamaResponseStream(for: messages, chat: chat, modelURL: modelURL)
     }
     
-    private func swiftLlamaResponse(for prompt: String, chat: ChatConfiguration, modelURL: URL) async throws -> String {
+    private func swiftLlamaResponse(for messages: [PromptMessage], chat: ChatConfiguration, modelURL: URL) async throws -> String {
         let configuration = swiftLlamaConfiguration(for: chat)
-        let formattedPrompt = formattedSwiftLlamaPrompt(prompt, chat: chat)
+        let formattedPrompt = formattedSwiftLlamaPrompt(messages, chat: chat)
         logger.info("Starting SwiftLlama response. promptCharacters=\(formattedPrompt.count) batchSize=\(configuration.batchSize) context=\(configuration.nCTX) maxTokens=\(configuration.maxTokenCount)")
         let rawOutput = try await Self.swiftLlamaStore.response(
             modelPath: modelURL.path(),
@@ -78,9 +78,9 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
         return cleanedSwiftLlamaOutput(rawOutput)
     }
     
-    private func swiftLlamaResponseStream(for prompt: String, chat: ChatConfiguration, modelURL: URL) async throws -> AsyncThrowingStream<String, Error> {
+    private func swiftLlamaResponseStream(for messages: [PromptMessage], chat: ChatConfiguration, modelURL: URL) async throws -> AsyncThrowingStream<String, Error> {
         let configuration = swiftLlamaConfiguration(for: chat)
-        let formattedPrompt = formattedSwiftLlamaPrompt(prompt, chat: chat)
+        let formattedPrompt = formattedSwiftLlamaPrompt(messages, chat: chat)
         logger.info("Starting SwiftLlama response stream. promptCharacters=\(formattedPrompt.count) batchSize=\(configuration.batchSize) context=\(configuration.nCTX) maxTokens=\(configuration.maxTokenCount)")
         let rawStream = try await Self.swiftLlamaStore.responseStream(
             modelPath: modelURL.path(),
@@ -129,17 +129,22 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
         )
     }
     
-    private func formattedSwiftLlamaPrompt(_ prompt: String, chat: ChatConfiguration) -> String {
+    private func formattedSwiftLlamaPrompt(_ messages: [PromptMessage], chat: ChatConfiguration) -> String {
         let systemPrompt = chat.settings.prompt.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         
         if chat.settings.modelSettingsTemplate == ChatSettingsTemplate.ggufTemplateName,
-           let formattedPrompt = ChatTemplateFormatter.format(template: chat.settings.prompt.promptFormat, systemPrompt: systemPrompt, userPrompt: prompt) {
+           let formattedPrompt = ChatTemplateFormatter.format(template: chat.settings.prompt.promptFormat, messages: templateMessages(messages, systemPrompt: systemPrompt)) {
             return formattedPrompt
         }
         
         // Gemma 4 looks for this token on the first line of its system turn
         let instructions = isThinking(in: chat) ? "<|think|>\n\(systemPrompt)" : systemPrompt
-        return PromptFormatter.format(promptFormat(for: chat), systemPrompt: instructions, prompt: prompt)
+        return PromptFormatter.format(promptFormat(for: chat), systemPrompt: instructions, messages: messages)
+    }
+    
+    private func templateMessages(_ messages: [PromptMessage], systemPrompt: String) -> [ChatTemplateMessage] {
+        let turns = messages.map { ChatTemplateMessage(role: $0.isReply ? "assistant" : "user", content: $0.text) }
+        return systemPrompt.isEmpty ? turns : [ChatTemplateMessage(role: "system", content: systemPrompt)] + turns
     }
     
     private func isThinking(in chat: ChatConfiguration) -> Bool {
@@ -152,7 +157,7 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
         // The empty thought turns thinking off for larger Gemma 4 models, but makes E2B and E4B write their reasoning as the answer
         let isSmallModel = ["E2B", "E4B"].contains(where: chat.modelName.localizedCaseInsensitiveContains)
         guard isThinking(in: chat) || isSmallModel else { return format }
-        return format.replacing("<|channel>thought\n<channel|>", with: "")
+        return format.replacing(PromptFormatter.emptyThought, with: "")
     }
     
     private func swiftLlamaStopTokens(for chat: ChatConfiguration) -> [String] {
@@ -192,37 +197,33 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
         """
     }
     
-    private func promptWithChatHistory(currentPrompt: String, chat: ChatConfiguration, context: [RAGDocument]) -> String {
-        guard chat.settings.includesChatHistory else {
-            return promptWithRAG(prompt: currentPrompt, context: context)
+    /// The conversation so far, ending with the prompt that needs a reply
+    private func conversation(endingWith prompt: String, chat: ChatConfiguration, context: [RAGDocument]) -> [PromptMessage] {
+        let history = chat.settings.includesChatHistory ? chat.messages.compactMap(promptMessage) : []
+        var messages = PromptMessage.alternating(history)
+        
+        guard let last = messages.last, !last.isReply else {
+            return [PromptMessage(text: promptWithRAG(prompt: prompt, context: context))]
         }
         
-        let transcript = chat.messages
-            .compactMap(transcriptLine)
-            .joined(separator: "\n\n")
-        
-        let prompt = transcript.isEmpty ? currentPrompt : transcript
-        return promptWithRAG(prompt: prompt, context: context)
+        messages[messages.count - 1].text = promptWithRAG(prompt: last.text, context: context)
+        return messages
     }
     
-    private func transcriptLine(for message: ChatMessage) -> String? {
-        let reply = message.targetText ?? message.text
-        // Models expect earlier replies without their reasoning
-        let text = (message.role == .assistant ? AssistantReply(reply).answer : reply).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
+    private func promptMessage(for message: ChatMessage) -> PromptMessage? {
+        let text: String
         
         switch message.role {
         case .user:
-            return "User:\n\(text)"
-            
+            text = message.text
         case .assistant:
-            return "Assistant:\n\(text)"
-            
-        case .system:
-            return "System:\n\(text)"
-            
-        case .rag:
+            // Models expect earlier replies without their reasoning
+            text = AssistantReply(message.targetText ?? message.text).answer
+        case .system, .rag:
             return nil
         }
+        
+        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedText.isEmpty ? nil : PromptMessage(isReply: message.role == .assistant, text: trimmedText)
     }
 }
