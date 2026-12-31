@@ -157,20 +157,19 @@ struct ChatDetailView: View {
                     showSettings = true
                 }
                 
-                Menu("More", systemImage: "ellipsis") {
-                    Button("Install Model", systemImage: "arrow.down.circle") {
-                        showModelInstall = true
-                    }
-                    
-                    if chat.appleModel == nil && appModel.isModelInitialized(for: chat) {
-                        Button("Eject Model", systemImage: "eject", action: ejectModel)
-                    }
-                    
-                    if !chat.messages.isEmpty {
-                        Divider()
+                // An empty menu would open to nothing
+                if canEjectModel || !chat.messages.isEmpty {
+                    Menu("More", systemImage: "ellipsis") {
+                        if canEjectModel {
+                            Button("Eject Model", systemImage: "eject", action: ejectModel)
+                        }
                         
-                        Button("Clear", systemImage: "eraser", role: .destructive) {
-                            isClearPresented = true
+                        if !chat.messages.isEmpty {
+                            Divider()
+                            
+                            Button("Clear", systemImage: "eraser", role: .destructive) {
+                                isClearPresented = true
+                            }
                         }
                     }
                 }
@@ -202,6 +201,10 @@ struct ChatDetailView: View {
                 ModelInstallView()
             }
         }
+    }
+    
+    private var canEjectModel: Bool {
+        chat.appleModel == nil && appModel.isModelInitialized(for: chat)
     }
     
     private var matchingTools: [ChatTool] {
