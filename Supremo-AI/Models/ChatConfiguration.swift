@@ -3,6 +3,7 @@ import Foundation
 struct ChatConfiguration: Identifiable, Codable, Equatable {
     var id = UUID()
     var title: String
+    var titleSource: ChatTitleSource?
     var modelName: String
     var modelFileID: UUID?
     var settings = ChatSettings()
@@ -13,6 +14,6 @@ struct ChatConfiguration: Identifiable, Codable, Equatable {
     var modelFileURL: URL?
     
     static var sample: ChatConfiguration {
-        ChatConfiguration(title: "Local Assistant", modelName: "No model selected")
+        ChatConfiguration(title: sampleTitle, titleSource: .placeholder, modelName: "No model selected")
     }
 }
