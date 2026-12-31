@@ -2,7 +2,7 @@ import Foundation
 
 struct ShortcutInferenceService {
     private let store = JSONFileStore()
-    private let inferenceEngine: LocalInferenceEngine = SwiftLlamaInferenceEngine()
+    private let inferenceEngine: LocalInferenceEngine = AppInferenceEngine()
     private let modelLibrary = ShortcutModelLibrary()
     private let ragIndexer = RAGIndexer()
 
@@ -25,22 +25,21 @@ struct ShortcutInferenceService {
         }
 
         guard let model = modelLibrary.selectedModel(for: chats[chatIndex], preferredModelID: modelID, in: modelFiles),
-              let modelURL = model.localURL,
-              FileManager.default.fileExists(atPath: modelURL.path()) else {
+              model.appleModel != nil || model.localURL.map({ FileManager.default.fileExists(atPath: $0.path()) }) == true else {
             throw ShortcutInferenceError.missingModel
         }
 
         // Another model needs its own prompt format, otherwise it gets the one of the chat's model
         if chats[chatIndex].modelFileID != model.id || chats[chatIndex].settings.prompt.isUnconfigured {
             var model = model
-            model.ggufPromptTemplate = GGUFPromptTemplateReader.promptTemplate(from: modelURL) ?? model.ggufPromptTemplate
+            model.ggufPromptTemplate = model.localURL.flatMap(GGUFPromptTemplateReader.promptTemplate) ?? model.ggufPromptTemplate
             chats[chatIndex].applyAutomaticTemplate(for: model)
         }
 
         var chat = chats[chatIndex]
         chat.modelFileID = model.id
         chat.modelName = model.displayName
-        chat.modelFileURL = modelURL
+        chat.modelFileURL = model.localURL
         // Shortcuts only return the answer, so reasoning would just make them slower
         chat.settings.isThinkingEnabled = false
 
@@ -66,7 +65,7 @@ struct ShortcutInferenceService {
         chats[chatIndex].updatedAt = Date()
 
         try store.save(chats, to: "chats.json")
-        try store.save(modelFiles.filter { $0.isPartialDownload != true }, to: "models.json")
+        try store.save(modelFiles.filter { $0.appleModel == nil && $0.isPartialDownload != true }, to: "models.json")
 
         // Falls back to the whole text when the model stopped before answering
         let answer = AssistantReply(response).answer

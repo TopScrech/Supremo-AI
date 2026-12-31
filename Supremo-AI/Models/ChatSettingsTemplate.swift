@@ -41,6 +41,11 @@ struct ChatSettingsTemplate: Identifiable, Codable, Hashable {
     ]
     
     static func automaticTemplate(for model: ModelFile) -> ChatSettingsTemplate? {
+        if model.appleModel != nil {
+            // The system formats prompts for its own models
+            return ChatSettingsTemplate("Apple", inference: .apple, contextLength: 4096, batchSize: 512, temperature: 0.7, topK: 40, topP: 0.9, useMetal: true, promptFormat: "{prompt}")
+        }
+        
         let modelName = model.displayName
         
         if modelName.localizedStandardContains("gemma 4") || modelName.localizedStandardContains("gemma-4") {

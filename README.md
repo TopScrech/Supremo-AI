@@ -9,5 +9,12 @@ Local AI chat app
 ## Supported models
 llama, gemma, phi, gpt2, starcoder, falcon, mpt, bloom, stableLM, qwen, yi, deepseek, mixtral, plamo, mamba, rwkv, gptNeoX, llava, moondream
 
+## Apple Intelligence
+- Apple Foundation Model, runs on device
+- Private Cloud Compute, runs on Apple servers with a daily limit
+
+## Tools
+- Apple Maps, finds places and shows them on a map in chats with models that support tools
+
 ## Sampling methods
 temperature, greedy, mirostat, mirostatV2, grammar

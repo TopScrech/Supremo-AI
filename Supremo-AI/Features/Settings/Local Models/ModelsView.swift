@@ -38,6 +38,12 @@ struct ModelsView: View {
     
     var body: some View {
         List {
+            Section("Apple Intelligence") {
+                ForEach(AppleModel.allCases) {
+                    AppleModelCard($0)
+                }
+            }
+            
             Button {
                 showImporter = true
             } label: {

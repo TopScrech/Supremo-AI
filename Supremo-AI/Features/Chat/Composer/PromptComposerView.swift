@@ -33,7 +33,7 @@ struct PromptComposerView: View {
             HStack {
                 ComposerModelMenu(chat: chat, isDisabled: isResponding, getModelsAction: getModelsAction)
                 
-                if chat.settings.supportsThinkingSwitch {
+                if chat.supportsThinkingSwitch {
                     ComposerThinkingButton(chat: chat, isDisabled: isResponding)
                 }
                 
