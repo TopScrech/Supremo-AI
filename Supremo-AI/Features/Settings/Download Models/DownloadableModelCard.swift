@@ -24,7 +24,7 @@ struct DownloadableModelCard: View {
                     Text(model.family)
                         .headline()
                     
-                    if !model.supportsVersionSelection || model.isReasoning {
+                    if !model.supportsVersionSelection || model.isReasoning || model.supportsTools {
                         HStack {
                             if !model.supportsVersionSelection {
                                 Label(model.quantization, systemImage: "tag")
@@ -33,6 +33,10 @@ struct DownloadableModelCard: View {
                             
                             if model.isReasoning {
                                 Label("Reasoning", systemImage: "brain")
+                            }
+                            
+                            if model.supportsTools {
+                                Label("Tools", systemImage: "wrench.and.screwdriver")
                             }
                         }
                         .labelIconToTitleSpacing(2)

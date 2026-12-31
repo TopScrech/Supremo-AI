@@ -16,10 +16,12 @@ struct ModelFile: Identifiable, Codable, Equatable {
     var isAvailableLocally: Bool { localURL != nil && isPartialDownload != true }
     var isRunnableChatModel: Bool { isAvailableLocally && !isMultimodalProjector }
     
-    var isReasoning: Bool {
+    private var completeFileName: String {
         let downloadFileSuffix = ".download"
-        let completeFileName = fileName.hasSuffix(downloadFileSuffix) ? String(fileName.dropLast(downloadFileSuffix.count)) : fileName
-        
+        return fileName.hasSuffix(downloadFileSuffix) ? String(fileName.dropLast(downloadFileSuffix.count)) : fileName
+    }
+    
+    var isReasoning: Bool {
         if let catalogModel = ModelCatalog.model(for: completeFileName) {
             return catalogModel.isReasoning
         }
@@ -30,6 +32,16 @@ struct ModelFile: Identifiable, Codable, Equatable {
         
         return nameMarkers.contains { completeFileName.localizedStandardContains($0) } ||
         templateMarkers.contains { ggufPromptTemplate?.contains($0) == true }
+    }
+    
+    var supportsTools: Bool {
+        if let catalogModel = ModelCatalog.model(for: completeFileName) {
+            return catalogModel.supportsTools
+        }
+        
+        // Imported models need a chat template that both lists the available tools and formats tool calls
+        guard let ggufPromptTemplate, ggufPromptTemplate.contains("tool_calls") else { return false }
+        return ggufPromptTemplate.contains(#/\btools\b/#.wordBoundaryKind(.simple))
     }
     
     static func isMultimodalProjectorFileName(_ fileName: String) -> Bool {
