@@ -2,15 +2,6 @@
   "originHash" : "86f4a70f3c8151455c2c0916c75c58aafb8e272a57f6a584d7695a08cdf8fdd8",
   "pins" : [
     {
-      "identity" : "chit-chat",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/TopScrech/Chit-Chat",
-      "state" : {
-        "revision" : "6a7185a7c8ea968da7008e36f19abf85393eacd0",
-        "version" : "1.0.6"
-      }
-    },
-    {
       "identity" : "fancontrol-ad",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/TopScrech/FanControl-ad",
