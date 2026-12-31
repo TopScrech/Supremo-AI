@@ -56,6 +56,10 @@ struct ModelFileCard: View {
                         Label("Reasoning", systemImage: "brain")
                     }
                     
+                    if model.supportsTools {
+                        Label("Tools", systemImage: "wrench.and.screwdriver")
+                    }
+                    
                     if ModelCatalog.legacyModel(for: completeFileName) != nil {
                         Label("Legacy", systemImage: "clock.arrow.circlepath")
                     }
