@@ -167,6 +167,9 @@ final class ChatAppModel {
             typingAnimationEnabled = UserDefaults.standard.object(forKey: AppStorageKey.typingAnimationEnabled) as? Bool ?? true
             try store.ensureDirectories()
             chats = (try? store.load([ChatConfiguration].self, from: "chats.json")) ?? [ChatConfiguration.sample]
+            for index in chats.indices {
+                chats[index].resolveTitleSource()
+            }
             finishPersistedTypingAnimations()
             modelFiles = ((try? store.load([ModelFile].self, from: "models.json")) ?? []).map(normalizedModelFile)
             refreshModelFilesFromDisk()
@@ -186,7 +189,7 @@ final class ChatAppModel {
     
     func createChat() {
         let fallbackModel = modelFiles.first { $0.isRunnableChatModel }
-        let chat = ChatConfiguration(title: "New Chat", modelName: fallbackModel?.displayName ?? "No model selected", modelFileID: fallbackModel?.id)
+        let chat = ChatConfiguration(title: ChatConfiguration.placeholderTitle, titleSource: .placeholder, modelName: fallbackModel?.displayName ?? "No model selected", modelFileID: fallbackModel?.id)
         chats.insert(chat, at: 0)
         selectedChatID = chat.id
         persistStatus()
@@ -208,6 +211,7 @@ final class ChatAppModel {
         guard !trimmedTitle.isEmpty, let index = chats.firstIndex(where: { $0.id == chat.id }) else { return }
         
         chats[index].title = trimmedTitle
+        chats[index].titleSource = .custom
         chats[index].updatedAt = Date()
         persistStatus()
     }
@@ -230,8 +234,10 @@ final class ChatAppModel {
         guard let index = chats.firstIndex(where: { $0.id == chat.id }) else { return }
         let existingChat = chats[index]
         var updated = chat
-        // The passed copy can be older than messages that arrived while it was being edited
+        // The passed copy can be older than messages and names that arrived while it was being edited
         updated.messages = existingChat.messages
+        updated.title = existingChat.title
+        updated.titleSource = existingChat.titleSource
         updated.updatedAt = Date()
         chats[index] = updated
         selectedChatID = updated.id
@@ -363,7 +369,7 @@ final class ChatAppModel {
         isTestingAllModels = true
         testAllModelsStatus = "Preparing \(firstModel.displayName)"
         
-        let chat = ChatConfiguration(title: "All Model Test", modelName: firstModel.displayName, modelFileID: firstModel.id)
+        let chat = ChatConfiguration(title: "All Model Test", titleSource: .custom, modelName: firstModel.displayName, modelFileID: firstModel.id)
         chats.insert(chat, at: 0)
         selectedChatID = chat.id
         persistStatus()
@@ -492,6 +498,7 @@ final class ChatAppModel {
         typingTask?.cancel()
         typingTask = nil
         chats[index].messages.removeAll()
+        chats[index].resetAutomaticTitle()
         chats[index].updatedAt = Date()
         persistStatus()
     }
@@ -519,7 +526,13 @@ final class ChatAppModel {
               canRunChat(chats[chatIndex]),
               let messageIndex = chats[chatIndex].messages.firstIndex(where: { $0.id == messageID }) else { return }
         
+        let isEdited = chats[chatIndex].messages[messageIndex].text != prompt
         chats[chatIndex].messages.removeSubrange(messageIndex...)
+        
+        if isEdited, !chats[chatIndex].messages.contains(where: { $0.role == .user }) {
+            chats[chatIndex].resetAutomaticTitle()
+        }
+        
         await sendPrompt(prompt, useRAG: false)
     }
     
@@ -544,6 +557,25 @@ final class ChatAppModel {
         }
     }
     
+    /// Shows the shortened first message right away and replaces it once a better name is ready
+    private func nameChat(at index: Int) {
+        guard chats[index].titleSource == .placeholder else { return }
+        chats[index].applyAutomaticTitle()
+        
+        let chat = chats[index]
+        guard let message = chat.messages.first(where: { $0.role == .user })?.text,
+              ChatTitleGenerator.canImproveTitle(for: message) else { return }
+        
+        Task {
+            guard let title = await ChatTitleGenerator.generated(for: message),
+                  let index = chats.firstIndex(where: { $0.id == chat.id }),
+                  chats[index].titleSource == .automatic, chats[index].title == chat.title else { return }
+            
+            chats[index].title = title
+            persistStatus()
+        }
+    }
+    
     private func runPrompt(_ prompt: String, useRAG: Bool) async {
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedPrompt.isEmpty, let chatIndex = currentChatIndex else { return }
@@ -558,6 +590,7 @@ final class ChatAppModel {
         
         let userMessage = ChatMessage(role: .user, text: trimmedPrompt)
         chats[chatIndex].messages.append(userMessage)
+        nameChat(at: chatIndex)
         chats[chatIndex].updatedAt = Date()
         isGenerating = true
         persistStatus()

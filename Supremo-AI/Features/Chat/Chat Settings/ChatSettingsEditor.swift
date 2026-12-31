@@ -4,9 +4,11 @@ struct ChatSettingsEditor: View {
     @Environment(ChatAppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
     
+    private let originalTitle: String
     @State private var draft: ChatConfiguration
     
     init(_ chat: ChatConfiguration) {
+        originalTitle = chat.title
         _draft = State(initialValue: chat)
     }
     
@@ -59,6 +61,11 @@ struct ChatSettingsEditor: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save", systemImage: "checkmark") {
                     appModel.updateChat(draft)
+                    
+                    if draft.title != originalTitle {
+                        appModel.renameChat(draft, title: draft.title)
+                    }
+                    
                     dismiss()
                 }
             }
