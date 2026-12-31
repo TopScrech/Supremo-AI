@@ -14,16 +14,30 @@ struct ChatCard: View {
     
     var body: some View {
         VStack(alignment: .leading) {
-            Text(chat.title)
-                .headline()
+            HStack(alignment: .firstTextBaseline) {
+                Text(chat.title)
+                    .headline()
+                    .lineLimit(1)
+                
+                Spacer()
+                
+                Text(chat.updatedAt, format: .relative(presentation: .numeric, unitsStyle: .narrow))
+                    .caption()
+                    .foregroundStyle(.tertiary)
+                    .fixedSize()
+            }
+            
+            if let preview = chat.lastMessagePreview {
+                Text(preview)
+                    .subheadline()
+                    .secondary()
+                    .lineLimit(2)
+            }
             
             Text(chat.modelName)
-                .subheadline()
-                .secondary()
-            
-            Text(chat.updatedAt, format: .relative(presentation: .numeric))
                 .caption()
                 .foregroundStyle(.tertiary)
+                .lineLimit(1)
         }
         .foregroundStyle(.foreground)
         .alert("Rename Chat", isPresented: $isRenamePresented) {
