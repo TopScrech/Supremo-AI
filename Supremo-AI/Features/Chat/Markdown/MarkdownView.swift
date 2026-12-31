@@ -4,6 +4,7 @@ struct MarkdownView: View {
     private let blocks: [MarkdownBlock]
     
     init(_ markdown: String, isStreaming: Bool = false) {
+        let markdown = MathMarkdown.converted(markdown, isStreaming: isStreaming)
         blocks = MarkdownParser.blocks(in: isStreaming ? StreamingMarkdown.completed(markdown) : markdown)
     }
     
