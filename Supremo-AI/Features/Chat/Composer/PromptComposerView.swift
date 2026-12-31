@@ -6,6 +6,7 @@ struct PromptComposerView: View {
     let chat: ChatConfiguration
     let isResponding: Bool
     let isEnabled: Bool
+    let textFieldAppearedAction: () -> Void
     let sendAction: () -> Void
     let stopAction: () -> Void
     let getModelsAction: () -> Void
@@ -16,13 +17,18 @@ struct PromptComposerView: View {
     
     var body: some View {
         VStack(alignment: .leading) {
-            TextField(chat.messages.isEmpty ? "Ask anything" : "Ask a follow-up", text: $prompt, axis: .vertical)
-                .lineLimit(1...8)
-                .textFieldStyle(.plain)
-                .focused($isFocused)
-                .disabled(!isEnabled)
-                .padding(.horizontal, 6)
-                .padding(.top, 6)
+            if isEnabled {
+                TextField(chat.messages.isEmpty ? "Ask anything" : "Ask a follow-up", text: $prompt, axis: .vertical)
+                    .lineLimit(1...8)
+                    .textFieldStyle(.plain)
+                    .focused($isFocused)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 6)
+                    // Focus set before the text field is on screen would be ignored
+                    .task {
+                        textFieldAppearedAction()
+                    }
+            }
             
             HStack {
                 ComposerModelMenu(chat: chat, isDisabled: isResponding, getModelsAction: getModelsAction)
@@ -39,7 +45,7 @@ struct PromptComposerView: View {
                     .labelStyle(.iconOnly)
                     .title()
                     .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(canSend || isResponding ? .primary : .tertiary)
+                    .foregroundStyle(isResponding ? AnyShapeStyle(.red) : AnyShapeStyle(canSend ? .primary : .tertiary))
                     .contentTransition(.symbolEffect(.replace))
                     .disabled(!canSend && !isResponding)
                     .keyboardShortcut(.return, modifiers: .command)

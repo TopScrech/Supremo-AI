@@ -14,6 +14,8 @@ struct ChatDetailView: View {
     @State private var showModelInstall = false
     @State private var isClearPresented = false
     @State private var editedMessageID: UUID?
+    /// The chat whose text field gets focus once its model has loaded
+    @State private var initializingChatID: UUID?
     
     var body: some View {
         Group {
@@ -100,6 +102,7 @@ struct ChatDetailView: View {
                     chat: chat,
                     isResponding: appModel.isGenerating,
                     isEnabled: appModel.canRunChat(chat),
+                    textFieldAppearedAction: focusAfterInitialization,
                     sendAction: sendPrompt,
                     stopAction: appModel.stopGenerating
                 ) {
@@ -152,6 +155,11 @@ struct ChatDetailView: View {
         .onChange(of: chat.id) {
             cancelEditing()
         }
+        .onChange(of: appModel.modelInitializationState(for: chat)) { _, state in
+            if state == .initializing {
+                initializingChatID = chat.id
+            }
+        }
         .sheet($showSettings) {
             NavigationStack {
                 ChatSettingsEditor(chat)
@@ -193,14 +201,17 @@ struct ChatDetailView: View {
     }
     
     private func initializeModel() {
+        initializingChatID = chat.id
+        
         Task {
             await appModel.initializeModel(for: chat)
-            
-            if appModel.isModelInitialized(for: chat) {
-                await Task.yield()
-                isComposerFocused = true
-            }
         }
+    }
+    
+    private func focusAfterInitialization() {
+        guard initializingChatID == chat.id, !appModel.isTestingAllModels else { return }
+        initializingChatID = nil
+        isComposerFocused = true
     }
     
     private func selectModel() {
