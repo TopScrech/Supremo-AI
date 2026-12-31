@@ -14,7 +14,7 @@ llama, gemma, phi, gpt2, starcoder, falcon, mpt, bloom, stableLM, qwen, yi, deep
 - Private Cloud Compute, runs on Apple servers with a daily limit
 
 ## Tools
-- Apple Maps, finds places and shows them on a map in chats with models that support tools
+- Apple Maps, finds places and shows them on a map in chats with models that support tools, also near you when you share your location
 
 ## Sampling methods
 temperature, greedy, mirostat, mirostatV2, grammar

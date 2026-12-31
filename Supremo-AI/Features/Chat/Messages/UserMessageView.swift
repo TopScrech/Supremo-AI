@@ -21,13 +21,17 @@ struct UserMessageView: View {
                 
                 Text(message.createdAt, format: .dateTime.hour().minute())
                 
-                if let editAction {
-                    Button("Edit", systemImage: "pencil", action: editAction)
-                        .buttonStyle(.plain)
-                        .labelStyle(.iconOnly)
+                HStack(spacing: 0) {
+                    if let editAction {
+                        Button("Edit", systemImage: "pencil", action: editAction)
+                            .buttonStyle(MessageActionButtonStyle())
+                            .labelStyle(.iconOnly)
+                    }
+                    
+                    CopyButton(message.text)
                 }
-                
-                CopyButton(message.text)
+                .padding(.leading, -14)
+                .padding(.trailing, -MessageActionButtonStyle.tapPadding)
             }
             .caption()
             .secondary()

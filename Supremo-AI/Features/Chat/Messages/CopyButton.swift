@@ -20,7 +20,7 @@ struct CopyButton: View {
                 Image(systemName: isCopied ? "checkmark" : "square.on.square")
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MessageActionButtonStyle())
         .accessibilityLabel(isCopied ? "Copied" : "Copy")
         .caption()
         .secondary()

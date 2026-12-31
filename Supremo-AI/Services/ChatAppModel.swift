@@ -1,4 +1,4 @@
-import Foundation
+import CoreLocation
 import OSLog
 
 @Observable
@@ -14,6 +14,8 @@ final class ChatAppModel {
     var modelInitializationMessages: [UUID: String] = [:]
     var modelLoadProgress: [UUID: Double] = [:]
     var isGenerating = false
+    /// The system's location alert is open
+    private(set) var isAskingForLocation = false
     var isTestingAllModels = false
     var testAllModelsStatus: String?
     var searchText = ""
@@ -23,6 +25,7 @@ final class ChatAppModel {
     private let ragIndexer = RAGIndexer()
     private let remoteFileSizeResolver = RemoteFileSizeResolver()
     private let mapSearchService = MapSearchService()
+    private let locationService = LocationService()
     private static let maximumMapSearchCount = 3
     private let inferenceEngine: LocalInferenceEngine = AppInferenceEngine()
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "AI-Chats", category: "ChatAppModel")
@@ -30,6 +33,8 @@ final class ChatAppModel {
     private var huggingFaceMetadataCache: [String: HuggingFaceModelMetadata] = [:]
     private var generationTask: Task<Void, Never>?
     private var typingTask: Task<Void, Never>?
+    /// Searches waiting for the user to continue with their location
+    @ObservationIgnored private var locationRequests: [AsyncStream<Void>.Continuation] = []
     @ObservationIgnored private var titleTask: Task<Void, Never>?
     @ObservationIgnored private var testAllModelsTask: Task<Void, Never>?
     @ObservationIgnored private var downloadStateEntries: [String: DownloadStateEntry] = [:]
@@ -673,6 +678,8 @@ final class ChatAppModel {
         persistStatus()
         defer {
             isGenerating = false
+            isAskingForLocation = false
+            finishLocationRequests()
             startTypingTaskIfNeeded()
             persistStatus()
         }
@@ -774,7 +781,7 @@ final class ChatAppModel {
             
             let search = MapSearch(request: request)
             showMapSearches(searches + [search], messageID: messageID, in: chat.id)
-            searches = (searches + [search]).finishing(with: try await finishedMapSearch(search))
+            searches = (searches + [search]).finishing(with: try await finishedMapSearch(search, messageID: messageID, in: chat.id))
             showMapSearches(searches, messageID: messageID, in: chat.id)
             canSearch = searches.count < Self.maximumMapSearchCount
         }
@@ -797,7 +804,7 @@ final class ChatAppModel {
         let searches = mapSearches(of: messageID, in: chatID)
         
         // The model starts over when a conversation is too long, which repeats its searches
-        if let search = searches.first(where: { $0.request == request && $0.places != nil }) {
+        if let search = searches.first(where: { $0.request == request && !$0.isPending }) {
             return search
         }
         
@@ -805,7 +812,7 @@ final class ChatAppModel {
         
         let search = MapSearch(request: request)
         showMapSearches(searches + [search], messageID: messageID, in: chatID)
-        let result = try await finishedMapSearch(search)
+        let result = try await finishedMapSearch(search, messageID: messageID, in: chatID)
         
         // Read again, as the model can search for several things at once
         let updatedSearches = mapSearches(of: messageID, in: chatID).finishing(with: result)
@@ -818,16 +825,78 @@ final class ChatAppModel {
     }
     
     /// Leaves the search without places when it fails, so the model can tell the user about it
-    private func finishedMapSearch(_ search: MapSearch) async throws -> MapSearch {
+    private func finishedMapSearch(_ search: MapSearch, messageID: UUID, in chatID: UUID) async throws -> MapSearch {
         do {
-            let result = try await mapSearchService.results(for: search)
+            let result: MapSearch
+            
+            if search.request.isNearUser {
+                let location = try await userLocation(for: search, messageID: messageID, in: chatID)
+                result = try await mapSearchService.results(for: search, around: location)
+            } else {
+                result = try await mapSearchService.results(for: search)
+            }
+            
             try Task.checkCancellation()
             return result
+        } catch let error as LocationError {
+            try Task.checkCancellation()
+            logger.info("The user's location isn't available: \(String(describing: error))")
+            var search = search
+            search.locationState = error == .denied ? .denied : .unavailable
+            return search
         } catch {
             try Task.checkCancellation()
             logger.error("Map search failed: \(error.localizedDescription)")
             return search
         }
+    }
+    
+    /// Explains in the chat why the location is needed before the system asks for it
+    private func userLocation(for search: MapSearch, messageID: UUID, in chatID: UUID) async throws -> CLLocation {
+        if locationService.needsPermission {
+            var waitingSearch = search
+            waitingSearch.locationState = .requested
+            replaceMapSearch(with: waitingSearch, messageID: messageID, in: chatID)
+            
+            // Another search may have opened the alert already
+            if !isAskingForLocation {
+                try await waitForLocationRequest()
+            }
+            
+            defer { isAskingForLocation = false }
+            // The card stays until the alert is answered, nothing is searched before that
+            try await locationService.requestPermission()
+            replaceMapSearch(with: search, messageID: messageID, in: chatID)
+        }
+        
+        return try await locationService.currentLocation()
+    }
+    
+    private func waitForLocationRequest() async throws {
+        let (stream, continuation) = AsyncStream<Void>.makeStream()
+        locationRequests.append(continuation)
+        
+        for await _ in stream { return }
+        
+        // The reply was stopped instead
+        throw CancellationError()
+    }
+    
+    func continueWithLocation() {
+        guard !locationRequests.isEmpty else { return }
+        isAskingForLocation = true
+        locationRequests.forEach { $0.yield() }
+        finishLocationRequests()
+    }
+    
+    private func finishLocationRequests() {
+        locationRequests.forEach { $0.finish() }
+        locationRequests.removeAll()
+    }
+    
+    private func replaceMapSearch(with search: MapSearch, messageID: UUID, in chatID: UUID) {
+        let searches = mapSearches(of: messageID, in: chatID).map { $0.id == search.id ? search : $0 }
+        showMapSearches(searches, messageID: messageID, in: chatID)
     }
     
     /// Shows the maps and clears the text, which was only written to ask for them

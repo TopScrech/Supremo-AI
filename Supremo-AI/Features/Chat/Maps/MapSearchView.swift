@@ -15,10 +15,18 @@ struct MapSearchView: View {
     
     var body: some View {
         VStack(alignment: .leading) {
-            Label(title, systemImage: "map")
-                .subheadline()
-                .secondary()
-                .symbolEffect(.pulse, isActive: isSearching)
+            // A map with places speaks for itself
+            if search.places?.isEmpty != false {
+                Label(title, systemImage: search.locationState == nil ? "map" : "location.slash")
+                    .subheadline()
+                    .secondary()
+                    .symbolEffect(.pulse, isActive: isSearching)
+            }
+            
+            if search.locationState == .denied {
+                LocationSettingsLink()
+                    .subheadline()
+            }
             
             if let places = search.places, !places.isEmpty {
                 // Fixed in place, a movable map would catch the scrolling of the transcript
@@ -49,8 +57,14 @@ struct MapSearchView: View {
             return "Searching Maps for \(search.request.title)"
         }
         
-        guard let places = search.places else { return "Couldn't search Maps" }
-        return places.isEmpty ? "Nothing found for \(search.request.title)" : search.request.title
+        switch search.locationState {
+        case .denied: return "Location access is turned off"
+        case .unavailable: return "Couldn't find your location"
+        case .requested: return "Location wasn't shared"
+        case nil: break
+        }
+        
+        return search.places == nil ? "Couldn't search Maps" : "Nothing found for \(search.request.title)"
     }
     
     private func expand() {

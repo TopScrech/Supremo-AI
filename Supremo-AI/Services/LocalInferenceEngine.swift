@@ -225,7 +225,7 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
         let start = chat.settings.includesChatHistory ? chat.messages.startIndex : lastPromptIndex ?? chat.messages.endIndex
         
         let history = chat.messages.indices[start...].flatMap { index in
-            promptMessages(for: chat.messages[index], context: index == lastPromptIndex ? context : [], includesMaps: chat.settings.isMapsEnabled)
+            promptMessages(for: chat.messages[index], context: index == lastPromptIndex ? context : [], includesMaps: chat.settings.isMapsEnabled, lastMessageID: chat.messages.last?.id)
         }
         let messages = PromptMessage.alternating(history)
         
@@ -236,7 +236,7 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
         return messages
     }
     
-    private func promptMessages(for message: ChatMessage, context: [RAGDocument], includesMaps: Bool) -> [PromptMessage] {
+    private func promptMessages(for message: ChatMessage, context: [RAGDocument], includesMaps: Bool, lastMessageID: UUID?) -> [PromptMessage] {
         switch message.role {
         case .user:
             let text = ChatTool.modelText(for: message.text, includesTools: includesMaps).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -244,8 +244,10 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
             
         case .assistant:
             let searches = includesMaps ? message.mapSearches ?? [] : []
+            // The reply to a new search hasn't been written yet
+            let isNew = message.id == lastMessageID && message.text.isEmpty
             let turns = searches.flatMap {
-                [PromptMessage(isReply: true, text: MapTool.callText(for: $0.request)), PromptMessage(text: MapTool.responseText(for: $0))]
+                [PromptMessage(isReply: true, text: MapTool.callText(for: $0.request)), PromptMessage(text: MapTool.responseText(for: $0, isNew: isNew))]
             }
             
             // Models expect earlier replies without their reasoning

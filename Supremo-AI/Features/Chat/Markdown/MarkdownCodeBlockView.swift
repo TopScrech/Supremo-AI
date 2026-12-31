@@ -19,6 +19,7 @@ struct MarkdownCodeBlockView: View {
                 Spacer()
                 
                 CopyButton(text)
+                    .padding(.trailing, -MessageActionButtonStyle.tapPadding)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

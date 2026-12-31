@@ -9,11 +9,17 @@ struct AssistantMessageView: View {
         let reply = AssistantReply(message.text, isStreaming: isResponding)
         
         let searches = message.mapSearches ?? []
-        let isSearching = isResponding && searches.last.map { $0.places == nil } == true && message.text.isEmpty
+        let isSearching = isResponding && searches.last?.isPending == true && message.text.isEmpty
+        // One answer is enough for every search that waits for it
+        let locationSearch = isResponding ? searches.first { $0.locationState == .requested } : nil
         
         VStack(alignment: .leading, spacing: 12) {
             ForEach(searches) { search in
-                MapSearchView(search, isSearching: isSearching && search.id == searches.last?.id)
+                if search.id == locationSearch?.id {
+                    MapLocationRequestView(search.request)
+                } else if !isResponding || search.locationState != .requested {
+                    MapSearchView(search, isSearching: isSearching && search.id == searches.last?.id)
+                }
             }
             
             if let reasoning = reply.reasoning {
@@ -25,7 +31,7 @@ struct AssistantMessageView: View {
                     text: reasoning,
                     isActive: isThinking
                 )
-            } else if reply.answer.isEmpty && isResponding && !isSearching {
+            } else if reply.answer.isEmpty && isResponding && !isSearching && locationSearch == nil {
                 TypingIndicatorView()
             }
             
@@ -34,19 +40,20 @@ struct AssistantMessageView: View {
             }
             
             if !isResponding {
-                HStack(spacing: 18) {
+                HStack(spacing: 0) {
                     if !message.text.isEmpty {
                         CopyButton(reply.answer.isEmpty ? message.text : reply.answer)
                     }
                     
                     if let regenerateAction {
                         Button("Regenerate", systemImage: "arrow.clockwise", action: regenerateAction)
-                            .buttonStyle(.plain)
+                            .buttonStyle(MessageActionButtonStyle())
                             .labelStyle(.iconOnly)
                     }
                 }
                 .caption()
                 .secondary()
+                .padding(.leading, -MessageActionButtonStyle.tapPadding)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -20,8 +20,11 @@ nonisolated enum MapTool {
     </tool_call>
     
     User: Find a pharmacy near me
-    You: Which city are you in?
+    You: <tool_call>
+    {"name": "\(name)", "arguments": {"query": "pharmacy", "near": "\(MapSearchRequest.userLocation)"}}
+    </tool_call>
     
+    The app finds the user's location itself, so never ask where they are before a call. \
     After a call you get the places as a tool response. Then answer in a few words and never make up places. \
     Reply to everything else normally, without the tool
     """
@@ -47,20 +50,46 @@ nonisolated enum MapTool {
         """
     }
     
-    static func responseText(for search: MapSearch) -> String {
-        "<tool_response>\n\(resultText(for: search))\n</tool_response>"
+    static func responseText(for search: MapSearch, isNew: Bool) -> String {
+        "<tool_response>\n\(resultText(for: search, isNew: isNew))\n</tool_response>"
     }
     
-    static func resultText(for search: MapSearch) -> String {
+    /// Models repeat an address whenever they get one, so a new result leaves it out when the chat shows it under the map.
+    /// Later messages include it, for questions about the place
+    static func resultText(for search: MapSearch, isNew: Bool) -> String {
+        switch search.locationState {
+        case .denied:
+            return "The user's location isn't shared with the app. Ask which city or area to search in"
+        case .unavailable:
+            return "The user's location couldn't be found. Ask which city or area to search in"
+        case .requested, nil:
+            break
+        }
+        
         guard let places = search.places else { return "The search failed, Apple Maps could not be reached" }
-        guard !places.isEmpty else { return "No places found" }
+        
+        guard !places.isEmpty else {
+            return search.request.isNearUser ? "No places found, even far away from the user" : "No places found"
+        }
         
         let list = places.enumerated().map { index, place in
             let address = place.address.map { " (\($0))" } ?? ""
-            return "\(index + 1). \(place.name)\(address)"
+            let distance = place.distanceText.map { ", \($0) away" } ?? ""
+            return "\(index + 1). \(place.name)\(address)\(distance)"
         }
         
-        return "The user now sees a map with these places:\n" + list.joined(separator: "\n")
+        if isNew, places.count == 1, let place = places.first {
+            let city = place.city.flatMap { $0.isEmpty ? nil : " in \($0)" } ?? ""
+            let distance = place.distanceText.map { ", \($0) away" } ?? ""
+            
+            return """
+            The user now sees a map with \(place.name)\(city)\(distance). Its full address is shown under the map. \
+            Reply with one short sentence. If the user asked for the address, say it is shown under the map
+            """
+        }
+        
+        let order = search.request.isNearUser ? ", closest to the user first" : ""
+        return "The user now sees a map with these places\(order):\n" + list.joined(separator: "\n")
     }
     
     // MARK: - Reply

@@ -7,4 +7,10 @@ nonisolated struct MapSearch: Identifiable, Codable, Equatable {
     /// Nil until the search finishes, and when it was stopped or failed
     var places: [MapPlace]?
     var region: MapRegion?
+    /// Only set while a search near the user waits for their location or couldn't get it
+    var locationState: MapLocationState?
+    
+    var isPending: Bool {
+        places == nil && (locationState == nil || locationState == .requested)
+    }
 }

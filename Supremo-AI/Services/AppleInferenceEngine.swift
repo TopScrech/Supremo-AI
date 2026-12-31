@@ -171,9 +171,9 @@ struct AppleInferenceEngine: LocalInferenceEngine {
     
     private func mapEntries(for search: MapSearch) -> [Transcript.Entry] {
         let id = search.id.uuidString
-        let arguments = AppleMapTool.Arguments(query: search.request.query, near: search.request.near ?? "")
+        let arguments = AppleMapTool.Arguments(search.request)
         let call = Transcript.ToolCall(id: id, toolName: MapTool.name, arguments: arguments.generatedContent)
-        let output = Transcript.ToolOutput(id: id, toolName: MapTool.name, segments: [textSegment(MapTool.resultText(for: search))])
+        let output = Transcript.ToolOutput(id: id, toolName: MapTool.name, segments: [textSegment(MapTool.resultText(for: search, isNew: false))])
         
         return [.toolCalls(.init([call])), .toolOutput(output)]
     }

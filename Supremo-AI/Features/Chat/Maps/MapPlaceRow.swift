@@ -18,6 +18,12 @@ struct MapPlaceRow: View {
                         .footnote()
                         .secondary()
                 }
+                
+                if let distance = place.distanceText {
+                    Text(distance)
+                        .footnote()
+                        .secondary()
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             
