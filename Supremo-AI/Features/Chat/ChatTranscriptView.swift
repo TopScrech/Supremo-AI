@@ -47,7 +47,7 @@ struct ChatTranscriptView: View {
             // The same scroll view stays in place once the first message arrives, swapping it in then left it with a stale top inset that shifted the transcript later
             .overlay {
                 if chat.messages.isEmpty {
-                    ContentUnavailableView("Start a Conversation", systemImage: "text.bubble", description: Text("Everything stays on this device"))
+                    ContentUnavailableView("Start a Conversation", systemImage: "text.bubble", description: Text(privacyDescription))
                 }
             }
             .overlay(alignment: .bottom) {
@@ -89,11 +89,20 @@ struct ChatTranscriptView: View {
         }
     }
     
+    private var privacyDescription: String {
+        if chat.appleModel == .privateCloudCompute {
+            return "Messages are processed on Apple servers with Private Cloud Compute"
+        }
+        
+        return chat.settings.isMapsEnabled && appModel.supportsTools(chat) ? "Everything except map searches stays on this device" : "Everything stays on this device"
+    }
+    
     /// Leaves out replies that were stopped before any text arrived
     private var visibleMessages: [ChatMessage] {
         chat.messages.filter {
             $0.role != .assistant ||
             !($0.targetText ?? $0.text).isEmpty ||
+            $0.mapSearches?.isEmpty == false ||
             (appModel.isGenerating && $0.id == chat.messages.last?.id)
         }
     }

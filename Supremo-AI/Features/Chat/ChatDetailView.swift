@@ -62,6 +62,17 @@ struct ChatDetailView: View {
                     }
                 }
         )
+        // Floats over the transcript instead of pushing it up
+        .overlay(alignment: .bottom) {
+            if !matchingTools.isEmpty {
+                ChatToolMenu(tools: matchingTools, chat: chat, selectAction: selectTool)
+                    .frame(maxWidth: 760)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: matchingTools)
         // Unlike an inset, a bar fades the text that scrolls under it
         .safeAreaBar(edge: .bottom) {
             VStack {
@@ -90,6 +101,19 @@ struct ChatDetailView: View {
                         },
                         initializeAction: initializeModel
                     )
+                }
+                
+                if let reason = chat.appleModel?.unavailabilityReason {
+                    if !chat.messages.isEmpty {
+                        Text(reason)
+                            .footnote()
+                            .secondary()
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
+                    }
+                } else if chat.appleModel == .privateCloudCompute {
+                    CloudQuotaView()
+                        .padding(.horizontal)
                 }
                 
                 if editedMessageID != nil {
@@ -123,6 +147,12 @@ struct ChatDetailView: View {
 #endif
         .toolbar {
             ToolbarItemGroup {
+                // Nothing to start over from in an empty chat
+                if !chat.messages.isEmpty {
+                    Button("New Chat", systemImage: "square.and.pencil", action: startNewChat)
+                        .keyboardShortcut("n")
+                }
+                
                 Button("Edit Chat", systemImage: "slider.horizontal.3") {
                     showSettings = true
                 }
@@ -132,15 +162,17 @@ struct ChatDetailView: View {
                         showModelInstall = true
                     }
                     
-                    Button("Eject Model", systemImage: "eject", action: ejectModel)
-                        .disabled(!appModel.isModelInitialized(for: chat))
-                    
-                    Divider()
-                    
-                    Button("Clear", systemImage: "eraser", role: .destructive) {
-                        isClearPresented = true
+                    if chat.appleModel == nil && appModel.isModelInitialized(for: chat) {
+                        Button("Eject Model", systemImage: "eject", action: ejectModel)
                     }
-                    .disabled(chat.messages.isEmpty)
+                    
+                    if !chat.messages.isEmpty {
+                        Divider()
+                        
+                        Button("Clear", systemImage: "eraser", role: .destructive) {
+                            isClearPresented = true
+                        }
+                    }
                 }
             }
         }
@@ -172,7 +204,28 @@ struct ChatDetailView: View {
         }
     }
     
+    private var matchingTools: [ChatTool] {
+        appModel.canRunChat(chat) ? ChatTool.matching(prompt) : []
+    }
+    
+    private func selectTool(_ tool: ChatTool) {
+        prompt = "\(tool.token) "
+        isComposerFocused = true
+    }
+    
+    private func startNewChat() {
+        cancelEditing()
+        appModel.createChat(withModelOf: chat)
+        isComposerFocused = true
+    }
+    
     private func sendPrompt() {
+        // A token still being typed is completed instead of being sent
+        if let tool = matchingTools.first(where: { appModel.unavailabilityReason(of: $0, in: chat) == nil }) {
+            selectTool(tool)
+            return
+        }
+        
         let text = prompt
         let replacedMessageID = editedMessageID
         prompt = ""

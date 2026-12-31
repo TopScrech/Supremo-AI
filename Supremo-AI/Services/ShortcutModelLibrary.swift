@@ -7,7 +7,7 @@ struct ShortcutModelLibrary {
         try store.ensureDirectories()
         var modelFiles = ((try? store.load([ModelFile].self, from: "models.json")) ?? []).map(normalizedModel)
         refreshModelFilesFromDisk(&modelFiles)
-        return modelFiles.filter(\.isRunnableChatModel)
+        return (modelFiles + AppleModel.allCases.map { ModelFile($0) }).filter(\.isRunnableChatModel)
     }
 
     func selectedModel(for chat: ChatConfiguration, preferredModelID: UUID?, in modelFiles: [ModelFile]) -> ModelFile? {
@@ -16,12 +16,15 @@ struct ShortcutModelLibrary {
             return preferredModel
         }
 
+        // Text is only sent to a server when that model was picked, never in place of a missing one
+        let localModels = modelFiles.filter { $0.appleModel != .privateCloudCompute }
+
         if let modelFileID = chat.modelFileID,
-           let selectedModel = modelFiles.first(where: { $0.id == modelFileID && $0.isRunnableChatModel }) {
+           let selectedModel = (preferredModelID == nil ? modelFiles : localModels).first(where: { $0.id == modelFileID && $0.isRunnableChatModel }) {
             return selectedModel
         }
 
-        return modelFiles.first { $0.isRunnableChatModel }
+        return localModels.first { $0.isRunnableChatModel }
     }
 
     private func refreshModelFilesFromDisk(_ modelFiles: inout [ModelFile]) {

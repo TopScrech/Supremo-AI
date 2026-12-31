@@ -22,7 +22,9 @@ final class ChatAppModel {
     private let store = JSONFileStore()
     private let ragIndexer = RAGIndexer()
     private let remoteFileSizeResolver = RemoteFileSizeResolver()
-    private let inferenceEngine: LocalInferenceEngine = SwiftLlamaInferenceEngine()
+    private let mapSearchService = MapSearchService()
+    private static let maximumMapSearchCount = 3
+    private let inferenceEngine: LocalInferenceEngine = AppInferenceEngine()
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "AI-Chats", category: "ChatAppModel")
     private var refreshingDownloadSizes = Set<String>()
     private var huggingFaceMetadataCache: [String: HuggingFaceModelMetadata] = [:]
@@ -47,6 +49,24 @@ final class ChatAppModel {
             $0.title.localizedStandardContains(searchText) ||
             $0.modelName.localizedStandardContains(searchText)
         }
+    }
+    
+    /// Apple's models that work on this device
+    var appleModels: [ModelFile] {
+        AppleModel.allCases.map { ModelFile($0) }.filter(\.isRunnableChatModel)
+    }
+    
+    var localChatModels: [ModelFile] {
+        modelFiles
+            .filter(\.isRunnableChatModel)
+            .sorted {
+                $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+            }
+    }
+    
+    /// Used when nothing was picked, so it never sends messages to a server
+    private var defaultChatModel: ModelFile? {
+        modelFiles.first(where: \.isRunnableChatModel) ?? (AppleModel.onDevice.isAvailable ? ModelFile(.onDevice) : nil)
     }
     
     var localModelsSizeDescription: String {
@@ -167,13 +187,17 @@ final class ChatAppModel {
         do {
             typingAnimationEnabled = UserDefaults.standard.object(forKey: AppStorageKey.typingAnimationEnabled) as? Bool ?? true
             try store.ensureDirectories()
-            chats = (try? store.load([ChatConfiguration].self, from: "chats.json")) ?? [ChatConfiguration.sample]
+            let savedChats = try? store.load([ChatConfiguration].self, from: "chats.json")
+            chats = savedChats ?? [ChatConfiguration.sample]
             for index in chats.indices {
                 chats[index].resolveTitleSource()
             }
             finishPersistedTypingAnimations()
             modelFiles = ((try? store.load([ModelFile].self, from: "models.json")) ?? []).map(normalizedModelFile)
             refreshModelFilesFromDisk()
+            if savedChats == nil {
+                assignDefaultModel(toChatAt: 0)
+            }
             selectedChatID = chats.first?.id
             try save()
         } catch {
@@ -189,11 +213,45 @@ final class ChatAppModel {
     }
     
     func createChat() {
-        let fallbackModel = modelFiles.first { $0.isRunnableChatModel }
-        let chat = ChatConfiguration(title: ChatConfiguration.placeholderTitle, titleSource: .placeholder, modelName: fallbackModel?.displayName ?? "No model selected", modelFileID: fallbackModel?.id)
+        let chat = ChatConfiguration(title: ChatConfiguration.placeholderTitle, titleSource: .placeholder, modelName: "No model selected")
         chats.insert(chat, at: 0)
+        assignDefaultModel(toChatAt: 0)
         selectedChatID = chat.id
         persistStatus()
+    }
+    
+    /// Starts a chat with the model of another one, which is ready right away when it is already loaded
+    func createChat(withModelOf chat: ChatConfiguration) {
+        let model = chat.appleModel.map { ModelFile($0) } ?? modelFiles.first { $0.id == chat.modelFileID }
+        let isLoaded = isModelInitialized(for: chat)
+        createChat()
+        
+        guard let model, model.isRunnableChatModel else { return }
+        assign(model, toChatAt: 0)
+        persistStatus()
+        
+        if isLoaded, !isGenerating {
+            let newChat = chats[0]
+            
+            Task {
+                await initializeModel(for: newChat)
+            }
+        }
+    }
+    
+    private func assignDefaultModel(toChatAt index: Int) {
+        assign(defaultChatModel, toChatAt: index)
+    }
+    
+    private func assign(_ model: ModelFile?, toChatAt index: Int) {
+        chats[index].modelFileID = model?.id
+        chats[index].modelName = model?.displayName ?? "No model selected"
+        // A local model's format is applied when it loads
+        chats[index].settings.prompt.promptFormat = PromptSettings().promptFormat
+        
+        if let model, model.appleModel != nil {
+            chats[index].applyAutomaticTemplate(for: model)
+        }
     }
     
     func duplicateChat(_ chat: ChatConfiguration) {
@@ -247,6 +305,13 @@ final class ChatAppModel {
         let didChangeModel = existingChat.modelFileID != updated.modelFileID
         let didChangeSettings = existingChat.settings != updated.settings
         
+        if didChangeModel, updated.appleModel != nil, existingChat.appleModel == nil, !isGenerating {
+            // Apple's models don't replace the loaded one, which would stay in memory
+            Task {
+                await unloadModel(for: existingChat)
+            }
+        }
+        
         if didChangeModel || (didChangeSettings && !isModelInitialized(for: updated)) {
             modelInitializationStates[updated.id] = .idle
             modelInitializationMessages[updated.id] = nil
@@ -260,6 +325,7 @@ final class ChatAppModel {
     
     func isModelReady(for chat: ChatConfiguration) -> Bool {
         guard let modelFileID = chat.modelFileID else { return false }
+        if let appleModel = chat.appleModel { return appleModel.isAvailable }
         return modelFiles.contains { $0.id == modelFileID && $0.isRunnableChatModel }
     }
     
@@ -268,16 +334,17 @@ final class ChatAppModel {
     }
     
     func isModelInitialized(for chat: ChatConfiguration) -> Bool {
-        modelInitializationStates[chat.id] == .ready
+        modelInitializationState(for: chat) == .ready
     }
     
     func modelInitializationState(for chat: ChatConfiguration) -> ModelInitializationState {
-        modelInitializationStates[chat.id] ?? .idle
+        // The system loads Apple's models itself
+        chat.appleModel == nil ? modelInitializationStates[chat.id] ?? .idle : .ready
     }
     
     func initializeModel(for chat: ChatConfiguration) async {
         guard let chatIndex = chats.firstIndex(where: { $0.id == chat.id }) else { return }
-        guard isModelReady(for: chats[chatIndex]), isInferenceBackendAvailable else { return }
+        guard chats[chatIndex].appleModel == nil, isModelReady(for: chats[chatIndex]), isInferenceBackendAvailable else { return }
         
         modelInitializationStates[chat.id] = .initializing
         modelInitializationMessages[chat.id] = nil
@@ -334,11 +401,15 @@ final class ChatAppModel {
         }
     }
     
-    func ejectModel(for chat: ChatConfiguration) async {
+    private func unloadModel(for chat: ChatConfiguration) async {
         var ejectionChat = chat
         ejectionChat.modelFileURL = modelFiles.first { $0.id == chat.modelFileID }?.localURL
         await cancelTitle()
         await inferenceEngine.eject(chat: ejectionChat)
+    }
+    
+    func ejectModel(for chat: ChatConfiguration) async {
+        await unloadModel(for: chat)
         modelInitializationStates[chat.id] = .idle
         modelInitializationMessages[chat.id] = nil
         logger.info("Ejected model \(chat.modelName)")
@@ -457,11 +528,7 @@ final class ChatAppModel {
         }
         
         for index in chats.indices where chats[index].modelFileID == model.id {
-            let fallbackModel = modelFiles.first { $0.isRunnableChatModel }
-            chats[index].modelFileID = fallbackModel?.id
-            chats[index].modelName = fallbackModel?.displayName ?? "No model selected"
-            // The next model's format is applied when it loads
-            chats[index].settings.prompt.promptFormat = PromptSettings().promptFormat
+            assignDefaultModel(toChatAt: index)
             chats[index].updatedAt = Date()
         }
         
@@ -636,11 +703,7 @@ final class ChatAppModel {
             try await loadModel(for: generationChat)
             try Task.checkCancellation()
             
-            let responseStream = try await inferenceEngine.responseStream(for: trimmedPrompt, chat: generationChat, context: ragContext)
-            for try await partialResponse in responseStream {
-                try Task.checkCancellation()
-                updateMessageTarget(assistantMessage.id, in: chatSnapshot.id, text: partialResponse)
-            }
+            try await writeReply(to: trimmedPrompt, messageID: assistantMessage.id, chat: generationChat, context: ragContext)
             
             completeMessageGeneration(assistantMessageID, in: chatSnapshot.id)
             updateChatTimestamp(chatSnapshot.id)
@@ -655,6 +718,143 @@ final class ChatAppModel {
             updateLatestAssistantMessage(in: chatSnapshot.id, fallbackText: error.localizedDescription)
             logger.error("\(error.localizedDescription)")
         }
+    }
+    
+    /// Streams a reply, searching the map in between when the model asks for it
+    private func writeReply(to prompt: String, messageID: UUID, chat: ChatConfiguration, context: [RAGDocument]) async throws {
+        let usesMaps = chat.settings.isMapsEnabled && supportsTools(chat)
+        
+        if chat.appleModel != nil {
+            try await writeAppleReply(to: prompt, messageID: messageID, chat: chat, context: context, usesMaps: usesMaps)
+            return
+        }
+        
+        var searches: [MapSearch] = []
+        var canSearch = usesMaps
+        
+        while true {
+            var generationChat = chat
+            generationChat.settings.isMapsEnabled = usesMaps
+            
+            if canSearch {
+                generationChat.settings.prompt.systemPrompt += "\n\n" + MapTool.instructions
+            }
+            
+            if !searches.isEmpty {
+                var message = ChatMessage(role: .assistant, text: "")
+                message.mapSearches = searches
+                generationChat.messages.append(message)
+            }
+            
+            var response = ""
+            let responseStream = try await inferenceEngine.responseStream(for: prompt, chat: generationChat, context: context, searchMaps: nil)
+            
+            for try await partialResponse in responseStream {
+                try Task.checkCancellation()
+                response = partialResponse
+                updateMessageTarget(messageID, in: chat.id, text: usesMaps ? MapTool.visibleText(of: response, isStreaming: true) : response)
+                
+                if canSearch, MapTool.closedRequest(in: response) != nil { break }
+            }
+            
+            // A stopped stream ends without an error
+            try Task.checkCancellation()
+            guard usesMaps else { return }
+            
+            guard canSearch, let request = MapTool.request(in: response) else {
+                updateMessageTarget(messageID, in: chat.id, text: MapTool.visibleText(of: response, isStreaming: false))
+                return
+            }
+            
+            // A repeated search means the model is stuck, so it has to answer with what it has
+            guard !searches.contains(where: { $0.request == request }) else {
+                canSearch = false
+                continue
+            }
+            
+            let search = MapSearch(request: request)
+            showMapSearches(searches + [search], messageID: messageID, in: chat.id)
+            searches = (searches + [search]).finishing(with: try await finishedMapSearch(search))
+            showMapSearches(searches, messageID: messageID, in: chat.id)
+            canSearch = searches.count < Self.maximumMapSearchCount
+        }
+    }
+    
+    /// Apple's models search the map themselves while they write
+    private func writeAppleReply(to prompt: String, messageID: UUID, chat: ChatConfiguration, context: [RAGDocument], usesMaps: Bool) async throws {
+        let searchMaps: MapSearchHandler = { [weak self] in
+            try await self?.searchMaps($0, messageID: messageID, in: chat.id)
+        }
+        let responseStream = try await inferenceEngine.responseStream(for: prompt, chat: chat, context: context, searchMaps: usesMaps ? searchMaps : nil)
+        
+        for try await partialResponse in responseStream {
+            try Task.checkCancellation()
+            updateMessageTarget(messageID, in: chat.id, text: partialResponse)
+        }
+    }
+    
+    private func searchMaps(_ request: MapSearchRequest, messageID: UUID, in chatID: UUID) async throws -> MapSearch? {
+        let searches = mapSearches(of: messageID, in: chatID)
+        
+        // The model starts over when a conversation is too long, which repeats its searches
+        if let search = searches.first(where: { $0.request == request && $0.places != nil }) {
+            return search
+        }
+        
+        guard searches.count < Self.maximumMapSearchCount else { return nil }
+        
+        let search = MapSearch(request: request)
+        showMapSearches(searches + [search], messageID: messageID, in: chatID)
+        let result = try await finishedMapSearch(search)
+        
+        // Read again, as the model can search for several things at once
+        let updatedSearches = mapSearches(of: messageID, in: chatID).finishing(with: result)
+        showMapSearches(updatedSearches, messageID: messageID, in: chatID)
+        return result
+    }
+    
+    private func mapSearches(of messageID: UUID, in chatID: UUID) -> [MapSearch] {
+        chats.first { $0.id == chatID }?.messages.first { $0.id == messageID }?.mapSearches ?? []
+    }
+    
+    /// Leaves the search without places when it fails, so the model can tell the user about it
+    private func finishedMapSearch(_ search: MapSearch) async throws -> MapSearch {
+        do {
+            let result = try await mapSearchService.results(for: search)
+            try Task.checkCancellation()
+            return result
+        } catch {
+            try Task.checkCancellation()
+            logger.error("Map search failed: \(error.localizedDescription)")
+            return search
+        }
+    }
+    
+    /// Shows the maps and clears the text, which was only written to ask for them
+    private func showMapSearches(_ searches: [MapSearch], messageID: UUID, in chatID: UUID) {
+        guard let chatIndex = chats.firstIndex(where: { $0.id == chatID }),
+              let messageIndex = chats[chatIndex].messages.firstIndex(where: { $0.id == messageID }) else { return }
+        
+        var message = chats[chatIndex].messages[messageIndex]
+        message.mapSearches = searches
+        message.text = ""
+        message.targetText = nil
+        message.firstTokenAt = nil
+        message.reasoningCompletedAt = nil
+        chats[chatIndex].messages[messageIndex] = message
+    }
+    
+    /// Why a tool can't be used in a chat, nil when it can
+    func unavailabilityReason(of tool: ChatTool, in chat: ChatConfiguration) -> String? {
+        guard supportsTools(chat) else { return "This model doesn't support tools" }
+        
+        return switch tool {
+        case .map: chat.settings.isMapsEnabled ? nil : "Turned off in Chat Settings"
+        }
+    }
+    
+    func supportsTools(_ chat: ChatConfiguration) -> Bool {
+        chat.appleModel != nil || modelFiles.first { $0.id == chat.modelFileID }?.supportsTools == true
     }
     
     private func updateMessageTarget(_ messageID: UUID, in chatID: UUID, text: String) {

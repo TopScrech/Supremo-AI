@@ -165,14 +165,22 @@ class LlamaModel {
 
     // MARK: - Helpers
 
+    private static let visibleSpecialTokens: Set<String> = [
+        "<|channel>", "<channel|>",
+        "<tool_call>", "</tool_call>",
+        "<|tool_call>", "<tool_call|>", "<|\"|>",
+        "<|tool_call_start|>", "<|tool_call_end|>",
+        "[TOOL_CALLS]", "[ARGS]", "<|python_tag|>"
+    ]
+
     /// Convert a sampled token to a Swift String (valid UTF-8, no interleaved \0 bytes).
     private func tokenToString(token: llama_token) -> String {
         let text = tokenToString(token: token, special: false)
         guard text.isEmpty else { return text }
 
-        // Special tokens are hidden, except those separating Gemma's reasoning from its answer
+        // Special tokens are hidden, except those separating Gemma's reasoning from its answer and those of tool calls
         let specialText = tokenToString(token: token, special: true)
-        return ["<|channel>", "<channel|>"].contains(specialText) ? specialText : ""
+        return Self.visibleSpecialTokens.contains(specialText) ? specialText : ""
     }
 
     private func tokenToString(token: llama_token, special: Bool) -> String {

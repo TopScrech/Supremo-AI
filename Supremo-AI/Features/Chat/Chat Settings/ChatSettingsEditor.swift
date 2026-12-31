@@ -29,12 +29,22 @@ struct ChatSettingsEditor: View {
             }
             
             Section("Replies") {
-                SettingSlider("Creativity", value: $draft.settings.sampling.temperature, in: 0...2)
+                SettingSlider("Creativity", value: $draft.settings.sampling.temperature, in: 0...(draft.appleModel == nil ? 2 : 1))
                 
                 Toggle("Remember earlier messages", isOn: $draft.settings.includesChatHistory)
                 
-                if draft.settings.supportsThinkingSwitch {
+                if draft.supportsThinkingSwitch {
                     Toggle("Think before answering", isOn: $draft.settings.isThinkingEnabled)
+                }
+            }
+            
+            if appModel.supportsTools(draft) {
+                Section {
+                    Toggle("Apple Maps", isOn: $draft.settings.isMapsEnabled)
+                } header: {
+                    Text("Tools")
+                } footer: {
+                    Text("Lets the model find places and show them on a map. Searches are sent to Apple")
                 }
             }
             

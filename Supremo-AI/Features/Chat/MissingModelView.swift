@@ -7,9 +7,13 @@ struct MissingModelView: View {
     
     var body: some View {
         ContentUnavailableView {
-            Label("No Model Selected", systemImage: "shippingbox")
+            if let appleModel = chat.appleModel {
+                Label("\(appleModel.name) Unavailable", systemImage: appleModel.systemImage)
+            } else {
+                Label("No Model Selected", systemImage: "shippingbox")
+            }
         } description: {
-            Text("Install a GGUF model or select an imported model before chatting")
+            Text(chat.appleModel?.unavailabilityReason ?? "Install a GGUF model or select another model before chatting")
         } actions: {
             HStack {
                 Button("Select Model", systemImage: "slider.horizontal.3", action: editAction)

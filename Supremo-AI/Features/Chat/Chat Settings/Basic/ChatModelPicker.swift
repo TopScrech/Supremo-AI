@@ -6,12 +6,8 @@ struct ChatModelPicker: View {
     @Binding private var chat: ChatConfiguration
     @State private var selectedModelID: UUID?
     
-    private var localModels: [ModelFile] {
-        appModel.modelFiles
-            .filter(\.isRunnableChatModel)
-            .sorted {
-                $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
-            }
+    private var models: [ModelFile] {
+        appModel.appleModels + appModel.localChatModels
     }
     
     init(_ chat: Binding<ChatConfiguration>) {
@@ -20,14 +16,14 @@ struct ChatModelPicker: View {
     }
     
     var body: some View {
-        if localModels.isEmpty {
+        if models.isEmpty {
             LabeledContent("Model", value: chat.modelName)
         } else {
             Picker("Model", selection: $selectedModelID) {
                 Text("No model selected")
                     .tag(UUID?.none)
                 
-                ForEach(localModels) {
+                ForEach(models) {
                     Text(pickerTitle(for: $0))
                         .tag(Optional($0.id))
                 }
@@ -50,7 +46,7 @@ struct ChatModelPicker: View {
             return
         }
         
-        guard let model = localModels.first(where: { $0.id == modelID }) else { return }
+        guard let model = models.first(where: { $0.id == modelID }) else { return }
         
         chat.modelFileID = model.id
         chat.modelName = model.displayName

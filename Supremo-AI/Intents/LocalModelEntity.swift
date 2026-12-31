@@ -2,7 +2,7 @@ import AppIntents
 import Foundation
 
 struct LocalModelEntity: AppEntity {
-    nonisolated static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Local Model")
+    nonisolated static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Model")
     nonisolated static let defaultQuery = LocalModelQuery()
     
     let id: UUID
@@ -13,7 +13,7 @@ struct LocalModelEntity: AppEntity {
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(
             title: "\(displayName)",
-            subtitle: "\(quantization) - \(fileName)"
+            subtitle: "\(fileName.isEmpty ? quantization : "\(quantization) - \(fileName)")"
         )
     }
     

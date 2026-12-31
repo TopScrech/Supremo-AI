@@ -7,31 +7,11 @@ struct ComposerModelMenu: View {
     let isDisabled: Bool
     let getModelsAction: () -> Void
     
-    private var models: [ModelFile] {
-        appModel.modelFiles
-            .filter(\.isRunnableChatModel)
-            .sorted {
-                $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
-            }
-    }
-    
     var body: some View {
         Menu {
-            Section {
-                ForEach(models) { model in
-                    Button {
-                        select(model)
-                    } label: {
-                        if model.id == chat.modelFileID {
-                            Label(model.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(model.displayName)
-                        }
-                        
-                        Text(model.quantization)
-                    }
-                }
-            }
+            ComposerModelMenuSection(models: appModel.appleModels, selectedID: chat.modelFileID, selectAction: select)
+            
+            ComposerModelMenuSection(models: appModel.localChatModels, selectedID: chat.modelFileID, selectAction: select)
             
             Button("Get Models", systemImage: "arrow.down.circle", action: getModelsAction)
         } label: {

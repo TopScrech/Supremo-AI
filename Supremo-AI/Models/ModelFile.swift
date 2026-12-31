@@ -14,7 +14,7 @@ struct ModelFile: Identifiable, Codable, Equatable {
     var isPartialDownload: Bool?
     
     var isAvailableLocally: Bool { localURL != nil && isPartialDownload != true }
-    var isRunnableChatModel: Bool { isAvailableLocally && !isMultimodalProjector }
+    var isRunnableChatModel: Bool { appleModel?.isAvailable ?? (isAvailableLocally && !isMultimodalProjector) }
     
     private var completeFileName: String {
         let downloadFileSuffix = ".download"
@@ -35,6 +35,8 @@ struct ModelFile: Identifiable, Codable, Equatable {
     }
     
     var supportsTools: Bool {
+        if appleModel != nil { return true }
+        
         if let catalogModel = ModelCatalog.model(for: completeFileName) {
             return catalogModel.supportsTools
         }

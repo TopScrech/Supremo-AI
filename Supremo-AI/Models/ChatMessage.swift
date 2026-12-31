@@ -7,6 +7,8 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var targetText: String?
     var createdAt = Date()
     var attachmentName: String?
+    /// Maps shown before the text of a reply
+    var mapSearches: [MapSearch]?
     var generationStartedAt: Date?
     var firstTokenAt: Date?
     var reasoningCompletedAt: Date?

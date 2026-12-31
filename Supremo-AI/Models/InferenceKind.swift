@@ -1,7 +1,7 @@
 import Foundation
 
 enum InferenceKind: String, Codable, CaseIterable, Identifiable {
-    case llama, gemma, phi, gpt2, gptOSS, starcoder, falcon, mpt, bloom, stableLM, qwen, yi, deepseek, mixtral, mistral, nemotron, lfm2, plamo, mamba, rwkv, gptNeoX, llava, moondream, baichuan
+    case llama, gemma, phi, gpt2, gptOSS, starcoder, falcon, mpt, bloom, stableLM, qwen, yi, deepseek, mixtral, mistral, nemotron, lfm2, plamo, mamba, rwkv, gptNeoX, llava, moondream, baichuan, apple
     
     var id: String { rawValue }
     

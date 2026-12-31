@@ -7,7 +7,8 @@ protocol LocalInferenceEngine {
     func prepare(chat: ChatConfiguration, onLoadProgress: @escaping @Sendable (Double) -> Void) async throws
     func eject(chat: ChatConfiguration) async
     func response(for prompt: String, chat: ChatConfiguration, context: [RAGDocument]) async throws -> String
-    func responseStream(for prompt: String, chat: ChatConfiguration, context: [RAGDocument]) async throws -> AsyncThrowingStream<String, Error>
+    /// Engines with native tools call `searchMaps` while writing, others ask for a search in their reply
+    func responseStream(for prompt: String, chat: ChatConfiguration, context: [RAGDocument], searchMaps: MapSearchHandler?) async throws -> AsyncThrowingStream<String, Error>
     func title(for message: String, chat: ChatConfiguration) async throws -> String?
 }
 
@@ -56,7 +57,7 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
         return try await swiftLlamaResponse(for: messages, chat: chat, modelURL: modelURL)
     }
     
-    func responseStream(for prompt: String, chat: ChatConfiguration, context: [RAGDocument]) async throws -> AsyncThrowingStream<String, Error> {
+    func responseStream(for prompt: String, chat: ChatConfiguration, context: [RAGDocument], searchMaps: MapSearchHandler?) async throws -> AsyncThrowingStream<String, Error> {
         guard let modelURL = chat.modelFileURL else {
             throw InferenceEngineError.backendUnavailable
         }
@@ -215,49 +216,44 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
     }
     
     private func promptWithRAG(prompt: String, context: [RAGDocument]) -> String {
-        guard !context.isEmpty else { return prompt }
-        
-        let contextText = context
-            .map { "\($0.title)\n\($0.text)" }
-            .joined(separator: "\n\n")
-        
-        return """
-        Use the following context when it is relevant.
-        
-        \(contextText)
-        
-        User prompt:
-        \(prompt)
-        """
+        context.addingContext(to: prompt)
     }
     
-    /// The conversation so far, ending with the prompt that needs a reply
+    /// The conversation so far, ending with the prompt or the map results that need a reply
     private func conversation(endingWith prompt: String, chat: ChatConfiguration, context: [RAGDocument]) -> [PromptMessage] {
-        let history = chat.settings.includesChatHistory ? chat.messages.compactMap(promptMessage) : []
-        var messages = PromptMessage.alternating(history)
+        let lastPromptIndex = chat.messages.lastIndex { $0.role == .user }
+        let start = chat.settings.includesChatHistory ? chat.messages.startIndex : lastPromptIndex ?? chat.messages.endIndex
+        
+        let history = chat.messages.indices[start...].flatMap { index in
+            promptMessages(for: chat.messages[index], context: index == lastPromptIndex ? context : [], includesMaps: chat.settings.isMapsEnabled)
+        }
+        let messages = PromptMessage.alternating(history)
         
         guard let last = messages.last, !last.isReply else {
             return [PromptMessage(text: promptWithRAG(prompt: prompt, context: context))]
         }
         
-        messages[messages.count - 1].text = promptWithRAG(prompt: last.text, context: context)
         return messages
     }
     
-    private func promptMessage(for message: ChatMessage) -> PromptMessage? {
-        let text: String
-        
+    private func promptMessages(for message: ChatMessage, context: [RAGDocument], includesMaps: Bool) -> [PromptMessage] {
         switch message.role {
         case .user:
-            text = message.text
+            let text = ChatTool.modelText(for: message.text, includesTools: includesMaps).trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? [] : [PromptMessage(text: promptWithRAG(prompt: text, context: context))]
+            
         case .assistant:
+            let searches = includesMaps ? message.mapSearches ?? [] : []
+            let turns = searches.flatMap {
+                [PromptMessage(isReply: true, text: MapTool.callText(for: $0.request)), PromptMessage(text: MapTool.responseText(for: $0))]
+            }
+            
             // Models expect earlier replies without their reasoning
-            text = AssistantReply(message.targetText ?? message.text).answer
+            let answer = AssistantReply(message.targetText ?? message.text).answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            return answer.isEmpty ? turns : turns + [PromptMessage(isReply: true, text: answer)]
+            
         case .system, .rag:
-            return nil
+            return []
         }
-        
-        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmedText.isEmpty ? nil : PromptMessage(isReply: message.role == .assistant, text: trimmedText)
     }
 }

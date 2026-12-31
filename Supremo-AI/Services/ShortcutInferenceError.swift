@@ -7,8 +7,8 @@ enum ShortcutInferenceError: LocalizedError {
         switch self {
         case .emptyPrompt: "Enter a prompt before running the shortcut"
         case .missingChat: "Create a chat before running the shortcut"
-        case .missingModel: "Install or select a local model before running the shortcut"
-        case .emptyResponse: "The local model returned an empty response"
+        case .missingModel: "Select an available model before running the shortcut"
+        case .emptyResponse: "The model returned an empty response"
         }
     }
 }
