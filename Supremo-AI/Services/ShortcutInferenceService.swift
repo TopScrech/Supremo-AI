@@ -30,6 +30,13 @@ struct ShortcutInferenceService {
             throw ShortcutInferenceError.missingModel
         }
 
+        // Another model needs its own prompt format, otherwise it gets the one of the chat's model
+        if chats[chatIndex].modelFileID != model.id || chats[chatIndex].settings.prompt.isUnconfigured {
+            var model = model
+            model.ggufPromptTemplate = GGUFPromptTemplateReader.promptTemplate(from: modelURL) ?? model.ggufPromptTemplate
+            chats[chatIndex].applyAutomaticTemplate(for: model)
+        }
+
         var chat = chats[chatIndex]
         chat.modelFileID = model.id
         chat.modelName = model.displayName

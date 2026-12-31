@@ -2,58 +2,65 @@ import Foundation
 
 nonisolated enum PromptFormatter {
     private static let placeholder = "{prompt}"
+    /// Tells larger Gemma 4 models to answer right away, so it only belongs before the new reply
+    static let emptyThought = "<|channel>thought\n<channel|>"
     
-    /// Fills a `{prompt}` format, adding the system prompt the way the format's model family expects it
-    static func format(_ promptFormat: String, systemPrompt: String, prompt: String) -> String {
+    /// Fills a `{prompt}` format with alternating turns, adding the system prompt the way the format's model family expects it
+    static func format(_ promptFormat: String, systemPrompt: String, messages: [PromptMessage]) -> String {
         let format = promptFormat
             .replacing("{{prompt}}", with: placeholder)
             .replacing("\\n", with: "\n")
         
-        // A format without the placeholder would drop the message
-        guard format.contains(placeholder) else {
-            return contentWithSystemPrompt(systemPrompt, prompt: prompt)
+        guard let placeholderRange = format.range(of: placeholder) else {
+            // A format without the placeholder would drop the messages
+            return contentWithSystemPrompt(systemPrompt, prompt: transcript(of: messages))
         }
         
-        guard !systemPrompt.isEmpty else {
-            return format.replacing(placeholder, with: prompt)
+        guard let turns = ChatTurnFormat(format),
+              let userTurn = format.range(of: turns.userMarker), userTurn.lowerBound < placeholderRange.lowerBound else {
+            // Plain text formats have a single place for the whole conversation
+            return format.replacing(placeholder, with: contentWithSystemPrompt(systemPrompt, prompt: transcript(of: messages)))
         }
         
-        guard let turn = systemTurn(for: format, systemPrompt: systemPrompt),
-              let userTurn = format.range(of: turn.userMarker) else {
-            // Gemma 2, Gemma 3 and plain text formats have no system role
-            return format.replacing(placeholder, with: contentWithSystemPrompt(systemPrompt, prompt: prompt))
+        let userStart = format[userTurn.lowerBound..<placeholderRange.lowerBound]
+        let replyStart = String(format[placeholderRange.upperBound...])
+        var pastReplyStart = replyStart.replacing(emptyThought, with: "")
+        
+        if pastReplyStart.last?.isNewline != true {
+            pastReplyStart += turns.replySeparator
         }
         
-        let beforeUserTurn = format[..<userTurn.lowerBound]
-        let fromUserTurn = format[userTurn.lowerBound...].replacing(placeholder, with: prompt)
-        return beforeUserTurn + turn.text + fromUserTurn
+        var messages = messages
+        var result = String(format[..<userTurn.lowerBound])
+        
+        if !systemPrompt.isEmpty {
+            if let systemTurn = turns.systemTurn {
+                result += systemTurn.start + systemPrompt + systemTurn.end
+            } else if !messages.isEmpty {
+                messages[0].text = contentWithSystemPrompt(systemPrompt, prompt: messages[0].text)
+            }
+        }
+        
+        for (index, message) in messages.enumerated() {
+            if message.isReply {
+                result += message.text + turns.replyEnd
+            } else {
+                result += userStart + message.text + (index == messages.count - 1 ? replyStart : pastReplyStart)
+            }
+        }
+        
+        return result
     }
     
     private static func contentWithSystemPrompt(_ systemPrompt: String, prompt: String) -> String {
         systemPrompt.isEmpty ? prompt : "\(systemPrompt)\n\n\(prompt)"
     }
     
-    private static func systemTurn(for format: String, systemPrompt: String) -> (userMarker: String, text: String)? {
-        if format.contains("<|start_header_id|>user") {
-            return ("<|start_header_id|>user", "<|start_header_id|>system<|end_header_id|>\n\(systemPrompt)<|eot_id|>")
-        }
+    private static func transcript(of messages: [PromptMessage]) -> String {
+        guard messages.count > 1 else { return messages.first?.text ?? "" }
         
-        if format.contains("<|im_start|>user") {
-            return ("<|im_start|>user", "<|im_start|>system\n\(systemPrompt)<|im_end|>\n")
-        }
-        
-        if format.contains("<|turn>user") {
-            return ("<|turn>user", "<|turn>system\n\(systemPrompt)<turn|>\n")
-        }
-        
-        if format.contains("<|user|>"), format.contains("<|end|>") {
-            return ("<|user|>", "<|system|>\n\(systemPrompt)<|end|>\n")
-        }
-        
-        if format.contains("<｜User｜>") {
-            return ("<｜User｜>", systemPrompt)
-        }
-        
-        return nil
+        return messages
+            .map { "\($0.isReply ? "Assistant" : "User"):\n\($0.text)" }
+            .joined(separator: "\n\n")
     }
 }
