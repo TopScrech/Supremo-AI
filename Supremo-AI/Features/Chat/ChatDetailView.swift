@@ -10,6 +10,7 @@ struct ChatDetailView: View {
     @FocusState private var isComposerFocused: Bool
     
     @State private var prompt = ""
+    @State private var attachments = DraftAttachments()
     @State private var showSettings = false
     @State private var showModelInstall = false
     @State private var isClearPresented = false
@@ -116,12 +117,18 @@ struct ChatDetailView: View {
                         .padding(.horizontal)
                 }
                 
+                if case .needsDownload(let model) = appModel.imageSupport(for: chat) {
+                    ImageSupportDownloadView(model)
+                        .frame(maxWidth: 760)
+                }
+                
                 if editedMessageID != nil {
                     EditingMessageBar(cancelAction: cancelEditing)
                 }
                 
                 PromptComposerView(
                     prompt: $prompt,
+                    attachments: $attachments,
                     isFocused: $isComposerFocused,
                     chat: chat,
                     isResponding: appModel.isGenerating,
@@ -230,22 +237,25 @@ struct ChatDetailView: View {
         }
         
         let text = prompt
+        let savedAttachments = appModel.savedAttachments(attachments)
         let replacedMessageID = editedMessageID
         prompt = ""
+        attachments = DraftAttachments()
         editedMessageID = nil
         isComposerFocused = false
         
         Task {
             if let replacedMessageID {
-                await appModel.resendPrompt(text, replacing: replacedMessageID, in: chat)
+                await appModel.resendPrompt(text, attachments: savedAttachments, replacing: replacedMessageID, in: chat)
             } else {
-                await appModel.sendPrompt(text, useRAG: false)
+                await appModel.sendPrompt(text, attachments: savedAttachments, useRAG: false)
             }
         }
     }
     
     private func startEditing(_ message: ChatMessage) {
         prompt = message.text
+        attachments = DraftAttachments(message.attachments)
         editedMessageID = message.id
         isComposerFocused = true
     }
@@ -253,6 +263,7 @@ struct ChatDetailView: View {
     private func cancelEditing() {
         guard editedMessageID != nil else { return }
         prompt = ""
+        attachments = DraftAttachments()
         editedMessageID = nil
     }
     

@@ -7,9 +7,12 @@ class LlamaModel {
     private var configuration: Configuration
     private let context: OpaquePointer
     private var sampler: UnsafeMutablePointer<llama_sampler>
-    private var batch: Batch
+    private var batch: Batch?
     private var tokens: [Token]
     private var currentTokenPosition: Int32 = 0
+    /// Images can take more tokens than positions, so both are counted
+    private var usedTokenCount = 0
+    private var imageEncoder: ImageEncoder?
     private var generatedTokenCount: Int32 = 0
     private var ended = false
 
@@ -59,7 +62,7 @@ class LlamaModel {
         self.context = context
 
         self.tokens = []
-        self.batch = llama_batch_init(Int32(configuration.batchSize * Configuration.historySize * 2), 0, 1)
+        self.batch = try Batch(context: context)
 
         self.sampler = Self.makeSampler(for: configuration)
 
@@ -92,10 +95,13 @@ class LlamaModel {
 
     func start(for prompt: Prompt) throws {
         clear()
-        ended = false
-        currentTokenPosition = 0
-        generatedTokenCount = 0
         llama_sampler_reset(sampler)
+        
+        if !prompt.imagePaths.isEmpty {
+            try decodeImagePrompt(prompt)
+            return
+        }
+        
         print("SwiftLlama Gemma4: tokenizing prompt characters=\(prompt.prompt.count)")
         tokens = tokenize(text: prompt.prompt, addBos: true)
         print("SwiftLlama Gemma4: tokenized prompt tokens=\(tokens.count)")
@@ -104,42 +110,57 @@ class LlamaModel {
         }
         let contextLength = Int(llama_n_ctx(context))
         guard tokens.count < contextLength else {
-            throw SwiftLlamaError.others("Prompt has \(tokens.count) tokens but the context supports \(contextLength)")
+            throw SwiftLlamaError.contextExceeded(tokens: tokens.count, contextLength: contextLength)
         }
 
         print("SwiftLlama Gemma4: starting prompt decode tokens=\(tokens.count) batchSize=\(configuration.batchSize)")
         try decodePromptChunks()
         print("SwiftLlama Gemma4: finished prompt decode")
         currentTokenPosition = Int32(tokens.count)
+        usedTokenCount = tokens.count
+    }
+
+    private func decodeImagePrompt(_ prompt: Prompt) throws {
+        guard let projectorPath = prompt.projectorPath else { throw SwiftLlamaError.imageError }
+
+        if imageEncoder?.path != projectorPath {
+            // Freed first so two are never held in memory at once
+            imageEncoder = nil
+            imageEncoder = try ImageEncoder(path: projectorPath, model: model, configuration: configuration)
+        }
+
+        guard let imageEncoder else { throw SwiftLlamaError.imageError }
+        let result = try imageEncoder.decode(prompt.prompt, imagePaths: prompt.imagePaths, context: context, batchSize: configuration.batchSize)
+        currentTokenPosition = result.position
+        usedTokenCount = result.tokenCount
     }
 
     private func decodePromptChunks() throws {
+        guard let batch else { return }
+
         for chunkStart in stride(from: 0, to: tokens.count, by: configuration.batchSize) {
             let chunkEnd = min(chunkStart + configuration.batchSize, tokens.count)
             let isLastChunk = chunkEnd == tokens.count
 
             batch.clear()
             for index in chunkStart..<chunkEnd {
-                batch.add(token: tokens[index], position: Int32(index), seqIDs: [0], logit: false)
-            }
-            if isLastChunk {
-                batch.logits[Int(batch.n_tokens) - 1] = 1
+                try batch.add(token: tokens[index], position: Int32(index), logits: isLastChunk && index == chunkEnd - 1)
             }
 
-            print("SwiftLlama Gemma4: decoding prompt chunk tokens=\(batch.n_tokens)")
-            if llama_decode(context, batch) != 0 {
-                throw SwiftLlamaError.decodeError
-            }
+            print("SwiftLlama Gemma4: decoding prompt chunk tokens=\(chunkEnd - chunkStart)")
+            try batch.decode(in: context)
         }
     }
 
     func `continue`() throws -> String {
+        guard let batch else { return "" }
+
         if generatedTokenCount == 0 {
             print("SwiftLlama Gemma4: sampling first response token")
         }
-        let newToken = llama_sampler_sample(sampler, context, batch.n_tokens - 1)
+        let newToken = llama_sampler_sample(sampler, context, -1)
 
-        if llama_vocab_is_eog(vocab, newToken) || currentTokenPosition >= Int32(llama_n_ctx(context)) {
+        if llama_vocab_is_eog(vocab, newToken) || usedTokenCount >= Int(llama_n_ctx(context)) {
             ended = true
             return ""
         }
@@ -147,16 +168,15 @@ class LlamaModel {
         let piece = tokenToString(token: newToken)
 
         batch.clear()
-        batch.add(token: newToken, position: currentTokenPosition, seqIDs: [0], logit: true)
+        try batch.add(token: newToken, position: currentTokenPosition, logits: true)
         currentTokenPosition += 1
+        usedTokenCount += 1
         generatedTokenCount += 1
 
         if generatedTokenCount == 1 {
             print("SwiftLlama Gemma4: decoding first response token")
         }
-        if llama_decode(context, batch) != 0 {
-            throw SwiftLlamaError.decodeError
-        }
+        try batch.decode(in: context)
         if generatedTokenCount == 1 {
             print("SwiftLlama Gemma4: decoded first response token")
         }
@@ -227,13 +247,16 @@ class LlamaModel {
     func clear() {
         ended = false
         currentTokenPosition = 0
+        usedTokenCount = 0
         generatedTokenCount = 0
         tokens.removeAll()
         llama_memory_clear(llama_get_memory(context), true)
     }
 
     deinit {
-        llama_batch_free(batch)
+        // These use the model and its context, so they have to go first
+        imageEncoder = nil
+        batch = nil
         llama_sampler_free(sampler)
         llama_free(context)
         llama_model_free(model)

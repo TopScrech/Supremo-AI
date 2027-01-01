@@ -8,11 +8,17 @@ struct UserMessageView: View {
     
     var body: some View {
         VStack(alignment: .trailing) {
-            Text(message.text)
-                .textSelection(.enabled)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.fill.tertiary, in: .rect(cornerRadius: 20))
+            if !message.attachments.isEmpty {
+                MessageAttachmentsView(message.attachments)
+            }
+            
+            if !message.text.isEmpty {
+                Text(message.text)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.fill.tertiary, in: .rect(cornerRadius: 20))
+            }
             
             HStack(spacing: 14) {
                 if devMode {
@@ -28,7 +34,9 @@ struct UserMessageView: View {
                             .labelStyle(.iconOnly)
                     }
                     
-                    CopyButton(message.text)
+                    if !message.text.isEmpty {
+                        CopyButton(message.text)
+                    }
                 }
                 .padding(.leading, -14)
                 .padding(.trailing, -MessageActionButtonStyle.tapPadding)

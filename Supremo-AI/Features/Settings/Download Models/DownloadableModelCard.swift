@@ -24,25 +24,17 @@ struct DownloadableModelCard: View {
                     Text(model.family)
                         .headline()
                     
-                    if !model.supportsVersionSelection || model.isReasoning || model.supportsTools {
+                    if !model.supportsVersionSelection {
                         HStack {
-                            if !model.supportsVersionSelection {
-                                Label(model.quantization, systemImage: "tag")
-                                Label(model.displaySize, systemImage: "externaldrive")
-                            }
-                            
-                            if model.isReasoning {
-                                Label("Reasoning", systemImage: "brain")
-                            }
-                            
-                            if model.supportsTools {
-                                Label("Tools", systemImage: "wrench.and.screwdriver")
-                            }
+                            Label(model.quantization, systemImage: "tag")
+                            Label(model.displaySize, systemImage: "externaldrive")
                         }
                         .labelIconToTitleSpacing(2)
                         .caption()
                         .foregroundStyle(.tertiary)
                     }
+                    
+                    ModelCapabilitiesView(isReasoning: model.isReasoning, supportsTools: model.supportsTools, supportsImages: model.supportsImages)
                 }
                 
                 if let downloadState, downloadState.isDownloading {

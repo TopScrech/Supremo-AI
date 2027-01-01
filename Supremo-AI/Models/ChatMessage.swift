@@ -7,6 +7,10 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var targetText: String?
     var createdAt = Date()
     var attachmentName: String?
+    /// Files in `ChatImageStore`
+    var imageNames: [String]?
+    /// Files attached to this message, unlike the chat's documents they are always included
+    var documents: [RAGDocument]?
     /// Maps shown before the text of a reply
     var mapSearches: [MapSearch]?
     var generationStartedAt: Date?

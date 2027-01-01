@@ -23,6 +23,8 @@ struct Session {
         Prompt(type: lastPrompt.type,
                systemPrompt: lastPrompt.systemPrompt,
                userMessage: lastPrompt.userMessage,
-               history: history)
+               history: history,
+               imagePaths: lastPrompt.imagePaths,
+               projectorPath: lastPrompt.projectorPath)
     }
 }

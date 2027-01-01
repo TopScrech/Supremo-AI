@@ -56,6 +56,10 @@ enum AppleModel: String, CaseIterable, Identifiable {
         self == .privateCloudCompute
     }
     
+    var supportsImages: Bool {
+        languageModel.capabilities.contains(.vision)
+    }
+    
     var languageModel: any LanguageModel {
         switch self {
         case .onDevice: SystemLanguageModel.default

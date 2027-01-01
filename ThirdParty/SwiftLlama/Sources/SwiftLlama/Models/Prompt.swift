@@ -16,15 +16,23 @@ public struct Prompt {
     public let systemPrompt: String
     public let userMessage: String
     public let history: [Chat]
+    /// Paths of the images that replace the image markers in the prompt, in the same order
+    public let imagePaths: [String]
+    /// The model's vision file, only loaded once a prompt has images
+    public let projectorPath: String?
 
     public init(type: `Type`,
                 systemPrompt: String = "",
                 userMessage: String,
-                history: [Chat] = []) {
+                history: [Chat] = [],
+                imagePaths: [String] = [],
+                projectorPath: String? = nil) {
         self.type = type
         self.systemPrompt = systemPrompt
         self.userMessage = userMessage
         self.history = history
+        self.imagePaths = imagePaths
+        self.projectorPath = projectorPath
     }
 
     var prompt: String {

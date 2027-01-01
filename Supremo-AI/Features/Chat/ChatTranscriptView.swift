@@ -123,7 +123,7 @@ struct ChatTranscriptView: View {
         guard let message = chat.messages.last(where: { $0.role == .user }) else { return }
         
         Task {
-            await appModel.resendPrompt(message.text, replacing: message.id, in: chat)
+            await appModel.resendPrompt(message.text, attachments: message.attachments, replacing: message.id, in: chat)
         }
     }
     

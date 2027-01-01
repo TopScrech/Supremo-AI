@@ -1,3 +1,4 @@
+import Foundation
 import SwiftLlama
 
 actor SwiftLlamaModelStore {
@@ -14,9 +15,14 @@ actor SwiftLlamaModelStore {
         return try await swiftLlama.start(rawPrompt: prompt)
     }
     
-    func responseStream(modelPath: String, configuration: Configuration, prompt: String) async throws -> AsyncThrowingStream<String, Error> {
+    func responseStream(modelPath: String, configuration: Configuration, prompt: String, imageURLs: [URL] = [], projectorURL: URL? = nil) async throws -> AsyncThrowingStream<String, Error> {
         let swiftLlama = try await swiftLlama(modelPath: modelPath, configuration: configuration)
-        return await swiftLlama.start(for: Prompt(type: .raw, userMessage: prompt))
+        return await swiftLlama.start(for: Prompt(
+            type: .raw,
+            userMessage: prompt,
+            imagePaths: imageURLs.map { $0.path(percentEncoded: false) },
+            projectorPath: projectorURL?.path(percentEncoded: false)
+        ))
     }
     
     func eject(modelPath: String) {

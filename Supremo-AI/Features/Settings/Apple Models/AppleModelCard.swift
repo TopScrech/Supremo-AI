@@ -22,6 +22,8 @@ struct AppleModelCard: View {
                     .caption()
                     .secondary()
                 
+                ModelCapabilitiesView(isReasoning: model.supportsReasoning, supportsTools: true, supportsImages: model.supportsImages)
+                
                 if model == .privateCloudCompute, unavailabilityReason == nil {
                     CloudQuotaView()
                 }

@@ -46,6 +46,21 @@ struct ModelFile: Identifiable, Codable, Equatable {
         return ggufPromptTemplate.contains(#/\btools\b/#.wordBoundaryKind(.simple))
     }
     
+    /// Imported models are recognized once their vision file is there too, see `ChatAppModel.projector(for:)`
+    var supportsImages: Bool {
+        appleModel?.supportsImages ?? (ModelCatalog.model(for: completeFileName)?.supportsImages == true)
+    }
+    
+    /// Whether an imported vision file belongs to this model, such as `mmproj-Name-F16` to `Name-Q4_K_M`
+    func matchesProjector(_ projector: ModelFile) -> Bool {
+        let name = projector.fileName.lowercased()
+            .replacing(#/\.gguf$/#, with: "")
+            .replacing(#/[-_.]?mmproj[-_.]?/#, with: "")
+            .replacing(#/[-_.]?(bf16|f16|f32|q\d\w*)$/#, with: "")
+        
+        return name.count > 5 && fileName.lowercased().hasPrefix(name)
+    }
+    
     static func isMultimodalProjectorFileName(_ fileName: String) -> Bool {
         fileName.localizedStandardContains("mmproj")
     }

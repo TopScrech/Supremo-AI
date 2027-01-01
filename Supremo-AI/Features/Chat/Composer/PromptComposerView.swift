@@ -1,7 +1,10 @@
 import ScrechKit
 
 struct PromptComposerView: View {
+    @Environment(ChatAppModel.self) private var appModel
+    
     @Binding var prompt: String
+    @Binding var attachments: DraftAttachments
     @FocusState.Binding var isFocused: Bool
     let chat: ChatConfiguration
     let isResponding: Bool
@@ -12,11 +15,28 @@ struct PromptComposerView: View {
     let getModelsAction: () -> Void
     
     private var canSend: Bool {
-        isEnabled && !isResponding && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        isEnabled && !isResponding && !hasUnsupportedImages &&
+        (!attachments.isEmpty || !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+    
+    /// The model can be changed after images were attached
+    private var hasUnsupportedImages: Bool {
+        !attachments.images.isEmpty && appModel.imageSupport(for: chat) != .ready
     }
     
     var body: some View {
         VStack(alignment: .leading) {
+            if !attachments.isEmpty {
+                DraftAttachmentsView($attachments)
+                
+                if hasUnsupportedImages {
+                    Text("The selected model can't see images")
+                        .caption()
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 6)
+                }
+            }
+            
             if isEnabled {
                 TextField(chat.messages.isEmpty ? "Ask anything" : "Ask a follow-up", text: $prompt, axis: .vertical)
                     .lineLimit(1...8)
@@ -31,6 +51,8 @@ struct PromptComposerView: View {
             }
             
             HStack {
+                AttachmentButton(attachments: $attachments, imageSupport: appModel.imageSupport(for: chat), isDisabled: !isEnabled)
+                
                 ComposerModelMenu(chat: chat, isDisabled: isResponding, getModelsAction: getModelsAction)
                 
                 if chat.supportsThinkingSwitch {

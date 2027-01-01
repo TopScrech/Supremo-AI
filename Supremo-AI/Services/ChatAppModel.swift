@@ -202,6 +202,8 @@ final class ChatAppModel {
             refreshModelFilesFromDisk()
             if savedChats == nil {
                 assignDefaultModel(toChatAt: 0)
+            } else {
+                deleteUnusedImages()
             }
             selectedChatID = chats.first?.id
             try save()
@@ -286,7 +288,12 @@ final class ChatAppModel {
         if wasSelected {
             selectedChatID = nil
         }
+        deleteUnusedImages()
         persistStatus()
+    }
+    
+    private func deleteUnusedImages() {
+        ChatImageStore.deleteAll(except: Set(chats.flatMap(\.messages).flatMap { $0.imageNames ?? [] }))
     }
     
     func deleteChats(at offsets: IndexSet) {
@@ -526,6 +533,7 @@ final class ChatAppModel {
         }
         
         modelFiles.removeAll { $0.id == model.id }
+        deleteUnusedProjector(of: model)
         
         let downloadFileName = completeFileName(forPartialDownload: model)
         if downloadStates[downloadFileName]?.isDownloading != true {
@@ -540,6 +548,15 @@ final class ChatAppModel {
         logger.info("Deleted \(model.fileName)")
         refreshDownloadCapacityErrorMessages()
         persistStatus()
+    }
+    
+    /// Versions of a model share the file, so it stays until the last one is deleted
+    private func deleteUnusedProjector(of model: ModelFile) {
+        guard let fileName = catalogModel(for: completeFileName(forPartialDownload: model))?.projector?.fileName,
+              let projector = modelFiles.first(where: { $0.fileName == fileName }),
+              !modelFiles.contains(where: { catalogModel(for: completeFileName(forPartialDownload: $0))?.projector?.fileName == fileName }) else { return }
+        
+        deleteModel(projector)
     }
     
     func deleteAllModels() {
@@ -576,10 +593,11 @@ final class ChatAppModel {
         chats[index].messages.removeAll()
         chats[index].resetAutomaticTitle()
         chats[index].updatedAt = Date()
+        deleteUnusedImages()
         persistStatus()
     }
     
-    func sendPrompt(_ prompt: String, useRAG: Bool) async {
+    func sendPrompt(_ prompt: String, attachments: MessageAttachments = MessageAttachments(), useRAG: Bool) async {
         if let generationTask {
             generationTask.cancel()
             await generationTask.value
@@ -587,7 +605,7 @@ final class ChatAppModel {
         }
         
         let task = Task {
-            await runPrompt(prompt, useRAG: useRAG)
+            await runPrompt(prompt, attachments: attachments, useRAG: useRAG)
         }
         
         generationTask = task
@@ -596,7 +614,7 @@ final class ChatAppModel {
     }
     
     /// Sends a prompt in place of an earlier message, dropping everything after it
-    func resendPrompt(_ prompt: String, replacing messageID: UUID, in chat: ChatConfiguration) async {
+    func resendPrompt(_ prompt: String, attachments: MessageAttachments, replacing messageID: UUID, in chat: ChatConfiguration) async {
         guard !isGenerating,
               let chatIndex = chats.firstIndex(where: { $0.id == chat.id }),
               canRunChat(chats[chatIndex]),
@@ -609,7 +627,23 @@ final class ChatAppModel {
             chats[chatIndex].resetAutomaticTitle()
         }
         
-        await sendPrompt(prompt, useRAG: false)
+        await sendPrompt(prompt, attachments: attachments, useRAG: false)
+        deleteUnusedImages()
+    }
+    
+    /// Saves the images of a draft, so a message can refer to them
+    func savedAttachments(_ draft: DraftAttachments) -> MessageAttachments {
+        let savedImages = draft.images.filter {
+            do {
+                try ChatImageStore.save($0.data, as: $0.id)
+                return true
+            } catch {
+                logger.error("Unable to save an image: \(error.localizedDescription)")
+                return false
+            }
+        }
+        
+        return MessageAttachments(imageNames: savedImages.map(\.id), documents: draft.documents)
     }
     
     func stopGenerating() {
@@ -658,9 +692,9 @@ final class ChatAppModel {
         titleTask = nil
     }
     
-    private func runPrompt(_ prompt: String, useRAG: Bool) async {
+    private func runPrompt(_ prompt: String, attachments: MessageAttachments, useRAG: Bool) async {
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedPrompt.isEmpty, let chatIndex = currentChatIndex else { return }
+        guard !trimmedPrompt.isEmpty || !attachments.isEmpty, let chatIndex = currentChatIndex else { return }
         guard isModelReady(for: chats[chatIndex]) else {
             logger.info("Install or select a model before chatting")
             return
@@ -670,7 +704,9 @@ final class ChatAppModel {
             return
         }
         
-        let userMessage = ChatMessage(role: .user, text: trimmedPrompt)
+        var userMessage = ChatMessage(role: .user, text: trimmedPrompt)
+        userMessage.imageNames = attachments.imageNames.isEmpty ? nil : attachments.imageNames
+        userMessage.documents = attachments.documents.isEmpty ? nil : attachments.documents
         chats[chatIndex].messages.append(userMessage)
         chats[chatIndex].applyAutomaticTitle()
         chats[chatIndex].updatedAt = Date()
@@ -686,7 +722,9 @@ final class ChatAppModel {
         
         let chatSnapshot = chats[chatIndex]
         var generationChat = chatSnapshot
-        generationChat.modelFileURL = modelFiles.first { $0.id == chatSnapshot.modelFileID }?.localURL
+        let modelFile = modelFiles.first { $0.id == chatSnapshot.modelFileID }
+        generationChat.modelFileURL = modelFile?.localURL
+        generationChat.projectorFileURL = modelFile.flatMap(projector)?.localURL
         let ragContext = useRAG || chatSnapshot.settings.rag.isEnabled ? ragIndexer.rankedContext(
             for: trimmedPrompt,
             documents: chatSnapshot.documents,
@@ -926,6 +964,38 @@ final class ChatAppModel {
         chat.appleModel != nil || modelFiles.first { $0.id == chat.modelFileID }?.supportsTools == true
     }
     
+    func imageSupport(for chat: ChatConfiguration) -> ImageSupport {
+        if let appleModel = chat.appleModel {
+            return appleModel.supportsImages ? .ready : .unsupported
+        }
+        
+        guard let model = modelFiles.first(where: { $0.id == chat.modelFileID }) else { return .unsupported }
+        
+        if projector(for: model) != nil {
+            return .ready
+        }
+        
+        return catalogModel(for: model.fileName)?.projector.map { .needsDownload($0) } ?? .unsupported
+    }
+    
+    /// The file that lets a local model see images
+    func projector(for model: ModelFile) -> ModelFile? {
+        let projectors = modelFiles.filter { $0.isMultimodalProjector && $0.isAvailableLocally }
+        
+        if let catalogModel = catalogModel(for: model.fileName) {
+            return projectors.first { $0.fileName == catalogModel.projector?.fileName }
+        }
+        
+        return projectors
+            .filter(model.matchesProjector)
+            .max { $0.fileName.count < $1.fileName.count }
+    }
+    
+    /// Shown before the download starts
+    func downloadSize(of model: DownloadableModel) async -> Int? {
+        try? await remoteFileSizeResolver.sizeBytes(for: model.url)
+    }
+    
     private func updateMessageTarget(_ messageID: UUID, in chatID: UUID, text: String) {
         guard let chatIndex = chats.firstIndex(where: { $0.id == chatID }),
               let messageIndex = chats[chatIndex].messages.firstIndex(where: { $0.id == messageID }) else { return }
@@ -1139,7 +1209,7 @@ final class ChatAppModel {
     }
     
     func download(_ model: DownloadableModel) async {
-        guard !model.isMultimodalProjector else {
+        guard !model.isMultimodalProjector || ModelCatalog.projector(for: model.fileName) != nil else {
             logger.info("\(model.fileName) is a projector-only file and cannot be downloaded")
             setDownloadState(
                 DownloadState(downloadedBytes: 0, totalBytes: model.sizeBytes, isDownloading: false, errorMessage: "Projector-only files cannot be downloaded"),
@@ -1285,6 +1355,10 @@ final class ChatAppModel {
     
     private func downloadableModel(forPartialDownload model: ModelFile) -> DownloadableModel? {
         let fileName = completeFileName(forPartialDownload: model)
+        
+        if let projector = ModelCatalog.projector(for: fileName) {
+            return projector
+        }
         
         if let catalogModel = catalogModel(for: fileName),
            let url = catalogModel.downloadURL(for: fileName) {
@@ -1505,7 +1579,7 @@ final class ChatAppModel {
         let catalogModel = catalogModel(for: completeFileName)
         
         return ModelFile(
-            displayName: catalogModel?.family ?? displayName,
+            displayName: (catalogModel ?? ModelCatalog.projector(for: completeFileName))?.family ?? displayName,
             fileName: url.lastPathComponent,
             localURL: url,
             remoteURL: catalogModel?.downloadURL(for: completeFileName),

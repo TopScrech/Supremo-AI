@@ -27,6 +27,8 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
     let isAvailable = true
     /// Reasoning counts as output, without extra room it could leave none for the answer
     private static let thinkingTokenAllowance = 2048
+    /// Every image is read again for each reply, and takes up to an eighth of the context
+    private static let maximumImageCount = 4
     private static let swiftLlamaStore = SwiftLlamaModelStore()
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "AI-Chats", category: "LocalInferenceEngine")
     
@@ -120,7 +122,9 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
         let rawStream = try await Self.swiftLlamaStore.responseStream(
             modelPath: modelURL.path(),
             configuration: configuration,
-            prompt: formattedPrompt
+            prompt: formattedPrompt,
+            imageURLs: messages.flatMap(\.imageURLs),
+            projectorURL: chat.projectorFileURL
         )
         
         return AsyncThrowingStream { continuation in
@@ -158,7 +162,7 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
             nCTX: chat.settings.prediction.contextLength,
             temperature: Float(chat.settings.sampling.temperature),
             batchSize: chat.settings.prediction.batchSize,
-            useMetal: false,
+            useMetal: chat.settings.prediction.useMetal,
             maxTokenCount: chat.settings.prediction.maxOutputTokens + (isThinking(in: chat) ? Self.thinkingTokenAllowance : 0),
             stopTokens: swiftLlamaStopTokens(for: chat)
         )
@@ -187,7 +191,8 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
     }
     
     private func promptFormat(for chat: ChatConfiguration) -> String {
-        let format = chat.settings.prompt.promptFormat
+        // Images have their own marker
+        let format = chat.settings.prompt.promptFormat.replacing("<image>\n", with: "")
         
         // The empty thought turns thinking off for larger Gemma 4 models, but makes E2B and E4B write their reasoning as the answer
         let isSmallModel = ["E2B", "E4B"].contains(where: chat.modelName.localizedCaseInsensitiveContains)
@@ -224,8 +229,10 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
         let lastPromptIndex = chat.messages.lastIndex { $0.role == .user }
         let start = chat.settings.includesChatHistory ? chat.messages.startIndex : lastPromptIndex ?? chat.messages.endIndex
         
+        let imageMessageIDs = imageMessageIDs(in: chat.messages[start...], chat: chat)
+        
         let history = chat.messages.indices[start...].flatMap { index in
-            promptMessages(for: chat.messages[index], context: index == lastPromptIndex ? context : [], includesMaps: chat.settings.isMapsEnabled, lastMessageID: chat.messages.last?.id)
+            promptMessages(for: chat.messages[index], includesImages: imageMessageIDs.contains(chat.messages[index].id), context: index == lastPromptIndex ? context : [], includesMaps: chat.settings.isMapsEnabled, lastMessageID: chat.messages.last?.id)
         }
         let messages = PromptMessage.alternating(history)
         
@@ -236,11 +243,43 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
         return messages
     }
     
-    private func promptMessages(for message: ChatMessage, context: [RAGDocument], includesMaps: Bool, lastMessageID: UUID?) -> [PromptMessage] {
+    /// The latest messages whose images are sent
+    private func imageMessageIDs(in messages: ArraySlice<ChatMessage>, chat: ChatConfiguration) -> Set<UUID> {
+        guard chat.projectorFileURL != nil else { return [] }
+        var ids = Set<UUID>()
+        var count = 0
+        
+        for message in messages.reversed() where message.imageNames?.isEmpty == false {
+            count += message.imageURLs.count
+            guard ids.isEmpty || count <= Self.maximumImageCount else { break }
+            ids.insert(message.id)
+        }
+        
+        return ids
+    }
+    
+    private func userMessage(_ message: ChatMessage, includesImages: Bool, context: [RAGDocument], includesMaps: Bool) -> PromptMessage? {
+        // Text with a marker would be taken for another image
+        let text = message.modelText(includesTools: includesMaps).replacing(ImageMarker.text, with: "")
+        let imageURLs = includesImages ? message.imageURLs : []
+        var parts = imageURLs.map { _ in ImageMarker.text }
+        
+        if imageURLs.isEmpty, message.imageNames?.isEmpty == false {
+            parts.append("[The user attached an image here that you can't see]")
+        }
+        
+        if !text.isEmpty {
+            parts.append(text)
+        }
+        
+        guard !parts.isEmpty else { return nil }
+        return PromptMessage(text: promptWithRAG(prompt: parts.joined(separator: "\n"), context: context), imageURLs: imageURLs)
+    }
+    
+    private func promptMessages(for message: ChatMessage, includesImages: Bool, context: [RAGDocument], includesMaps: Bool, lastMessageID: UUID?) -> [PromptMessage] {
         switch message.role {
         case .user:
-            let text = ChatTool.modelText(for: message.text, includesTools: includesMaps).trimmingCharacters(in: .whitespacesAndNewlines)
-            return text.isEmpty ? [] : [PromptMessage(text: promptWithRAG(prompt: text, context: context))]
+            return userMessage(message, includesImages: includesImages, context: context, includesMaps: includesMaps).map { [$0] } ?? []
             
         case .assistant:
             let searches = includesMaps ? message.mapSearches ?? [] : []
@@ -251,7 +290,7 @@ struct SwiftLlamaInferenceEngine: LocalInferenceEngine {
             }
             
             // Models expect earlier replies without their reasoning
-            let answer = AssistantReply(message.targetText ?? message.text).answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            let answer = AssistantReply(message.targetText ?? message.text).answer.replacing(ImageMarker.text, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
             return answer.isEmpty ? turns : turns + [PromptMessage(isReply: true, text: answer)]
             
         case .system, .rag:

@@ -52,14 +52,6 @@ struct ModelFileCard: View {
                         Label("Projector", systemImage: "photo")
                     }
                     
-                    if model.isReasoning {
-                        Label("Reasoning", systemImage: "brain")
-                    }
-                    
-                    if model.supportsTools {
-                        Label("Tools", systemImage: "wrench.and.screwdriver")
-                    }
-                    
                     if ModelCatalog.legacyModel(for: completeFileName) != nil {
                         Label("Legacy", systemImage: "clock.arrow.circlepath")
                     }
@@ -67,6 +59,14 @@ struct ModelFileCard: View {
                 .labelIconToTitleSpacing(2)
                 .caption()
                 .foregroundStyle(.tertiary)
+                
+                if !model.isMultimodalProjector {
+                    ModelCapabilitiesView(
+                        isReasoning: model.isReasoning,
+                        supportsTools: model.supportsTools,
+                        supportsImages: model.supportsImages || appModel.projector(for: model) != nil
+                    )
+                }
                 
                 if model.isPartialDownload == true, downloadState?.isDownloading == true {
                     ProgressView(value: downloadState?.progress)

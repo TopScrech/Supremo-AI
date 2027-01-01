@@ -4,7 +4,7 @@ extension ChatConfiguration {
     
     /// Names a chat after its first message, unless it already has a name
     mutating func applyAutomaticTitle() {
-        guard titleSource == .placeholder, let message = messages.first(where: { $0.role == .user }) else { return }
+        guard titleSource == .placeholder, let message = messages.first(where: { $0.role == .user && !$0.text.isEmpty }) else { return }
         
         let shortenedTitle = ChatTitleFormatter.shortened(ChatTool.textWithoutToken(message.text))
         guard !shortenedTitle.isEmpty else { return }
@@ -16,7 +16,7 @@ extension ChatConfiguration {
     /// The first message when its shortened version could still get a better name
     var messageNeedingTitle: String? {
         guard titleSource == .automatic, title.hasSuffix("…") else { return nil }
-        return messages.first { $0.role == .user }.map { ChatTool.textWithoutToken($0.text) }
+        return messages.first { $0.role == .user && !$0.text.isEmpty }.map { ChatTool.textWithoutToken($0.text) }
     }
     
     /// Lets the next message name the chat again

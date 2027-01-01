@@ -12,6 +12,28 @@ struct DownloadableModel: Identifiable, Codable, Equatable {
     var versionPrefix: String? = nil
     var isReasoning = false
     var supportsTools = false
+    /// The file in the model's repository that lets it see images
+    var projectorFileName: String? = nil
+    
+    var supportsImages: Bool {
+        projectorFileName != nil
+    }
+    
+    /// The download that adds image support, shared by all versions of the model
+    var projector: DownloadableModel? {
+        guard let projectorFileName, let versionPrefix,
+              let url = downloadURL(for: projectorFileName) else { return nil }
+        
+        // Repositories often use the same name for it, so the model's name is added
+        return DownloadableModel(
+            family: "\(family) image support",
+            fileName: "mmproj-\(versionPrefix).gguf",
+            url: url,
+            quantization: ModelQuantization.value(from: projectorFileName),
+            sizeBytes: nil,
+            inference: inference
+        )
+    }
     
     var displaySize: String {
         if let sizeBytes {

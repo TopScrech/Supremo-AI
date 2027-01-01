@@ -13,6 +13,10 @@ llama, gemma, phi, gpt2, starcoder, falcon, mpt, bloom, stableLM, qwen, yi, deep
 - Apple Foundation Model, runs on device
 - Private Cloud Compute, runs on Apple servers with a daily limit
 
+## Attachments
+- Images, in chats with Apple models, Gemma 3 and 4, Qwen3.5, Qwen3.6, Ministral 3, Moondream 2 and Bunny. Downloaded models need an extra file, which the attach button offers to download
+- PDF and text files, in chats with any model
+
 ## Tools
 - Apple Maps, finds places and shows them on a map in chats with models that support tools, also near you when you share your location
 

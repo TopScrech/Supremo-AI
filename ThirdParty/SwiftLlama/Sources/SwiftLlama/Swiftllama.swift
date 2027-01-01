@@ -64,17 +64,17 @@ public class SwiftLlama {
         }
     }
 
-    private func response(for prompt: Prompt, output: (String) -> Void, finish: () -> Void) {
+    private func response(for prompt: Prompt, output: (String) -> Void, finish: (Error?) -> Void) {
         var didFinish = false
         
-        func finaliseOutput() {
+        func finaliseOutput(_ error: Error? = nil) {
             guard !didFinish else { return }
             didFinish = true
             configuration.stopTokens.forEach {
                 generatedTokenCache = generatedTokenCache.replacingOccurrences(of: $0, with: "")
             }
             output(generatedTokenCache)
-            finish()
+            finish(error)
             generatedTokenCache = ""
         }
         
@@ -100,7 +100,7 @@ public class SwiftLlama {
             }
             finaliseOutput()
         } catch {
-            finaliseOutput()
+            finaliseOutput(error)
         }
     }
 
@@ -145,8 +145,8 @@ public class SwiftLlama {
                 response(for: sessionPrompt) { [weak self] delta in
                     continuation.yield(delta)
                     self?.session?.response(delta: delta)
-                } finish: { [weak self] in
-                    continuation.finish()
+                } finish: { [weak self] error in
+                    continuation.finish(throwing: error)
                     self?.session?.endResponse()
                 }
             }
@@ -164,8 +164,8 @@ public class SwiftLlama {
             response(for: sessionPrompt) { delta in
                 resultSubject.send(delta)
                 session?.response(delta: delta)
-            } finish: {
-                resultSubject.send(completion: .finished)
+            } finish: { error in
+                resultSubject.send(completion: error.map { .failure($0) } ?? .finished)
                 session?.endResponse()
             }
         }

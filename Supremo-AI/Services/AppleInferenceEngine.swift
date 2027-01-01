@@ -96,7 +96,7 @@ struct AppleInferenceEngine: LocalInferenceEngine {
             
             do {
                 let session = LanguageModelSession(model: model.languageModel, tools: tools, transcript: transcript(of: messages.dropLast(), chat: chat, tools: tools))
-                let stream = session.streamResponse(to: prompt.text, options: options, contextOptions: ContextOptions(reasoningLevel: isThinking ? .moderate : nil))
+                let stream = session.streamResponse(to: self.prompt(for: prompt), options: options, contextOptions: ContextOptions(reasoningLevel: isThinking ? .moderate : nil))
                 
                 for try await snapshot in stream {
                     try Task.checkCancellation()
@@ -160,9 +160,9 @@ struct AppleInferenceEngine: LocalInferenceEngine {
             }
             
             // A reply can consist of only a map
-            guard !message.text.isEmpty else { continue }
+            guard !message.text.isEmpty || !message.imageURLs.isEmpty else { continue }
             
-            let segments = [textSegment(message.text)]
+            let segments = [textSegment(message.text)] + message.imageURLs.map(imageSegment)
             entries.append(message.isReply ? .response(.init(assetIDs: [], segments: segments)) : .prompt(.init(segments: segments)))
         }
         
@@ -176,6 +176,20 @@ struct AppleInferenceEngine: LocalInferenceEngine {
         let output = Transcript.ToolOutput(id: id, toolName: MapTool.name, segments: [textSegment(MapTool.resultText(for: search, isNew: false))])
         
         return [.toolCalls(.init([call])), .toolOutput(output)]
+    }
+    
+    private func prompt(for message: PromptMessage) -> Prompt {
+        Prompt {
+            message.text
+            
+            for url in message.imageURLs {
+                Attachment(imageURL: url)
+            }
+        }
+    }
+    
+    private func imageSegment(_ url: URL) -> Transcript.Segment {
+        .attachment(.init(content: .image(.init(imageURL: url))))
     }
     
     private func textSegment(_ text: String) -> Transcript.Segment {
@@ -207,7 +221,10 @@ struct AppleInferenceEngine: LocalInferenceEngine {
     
     /// The conversation so far, ending with the prompt that needs a reply
     private func conversation(endingWith prompt: String, chat: ChatConfiguration, context: [RAGDocument]) -> [PromptMessage] {
-        let history = chat.settings.includesChatHistory ? chat.messages.compactMap { promptMessage(for: $0, includesTools: chat.settings.isMapsEnabled) } : []
+        // The last message is needed even without the history, as it can have attachments
+        let sentMessages = chat.settings.includesChatHistory ? chat.messages : chat.messages.last { $0.role == .user }.map { [$0] } ?? []
+        let includesImages = chat.appleModel?.supportsImages == true
+        let history = sentMessages.compactMap { promptMessage(for: $0, includesTools: chat.settings.isMapsEnabled, includesImages: includesImages) }
         var messages = PromptMessage.alternating(history)
         
         guard let last = messages.last, !last.isReply else {
@@ -218,12 +235,12 @@ struct AppleInferenceEngine: LocalInferenceEngine {
         return messages
     }
     
-    private func promptMessage(for message: ChatMessage, includesTools: Bool) -> PromptMessage? {
+    private func promptMessage(for message: ChatMessage, includesTools: Bool, includesImages: Bool) -> PromptMessage? {
         let text: String
         
         switch message.role {
         case .user:
-            text = ChatTool.modelText(for: message.text, includesTools: includesTools)
+            text = message.modelText(includesTools: includesTools)
         case .assistant:
             text = AssistantReply(message.targetText ?? message.text).answer
         case .system, .rag:
@@ -232,7 +249,8 @@ struct AppleInferenceEngine: LocalInferenceEngine {
         
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let mapSearches = message.mapSearches ?? []
-        guard !trimmedText.isEmpty || !mapSearches.isEmpty else { return nil }
-        return PromptMessage(isReply: message.role == .assistant, text: trimmedText, mapSearches: mapSearches)
+        let imageURLs = includesImages ? message.imageURLs : []
+        guard !trimmedText.isEmpty || !mapSearches.isEmpty || !imageURLs.isEmpty else { return nil }
+        return PromptMessage(isReply: message.role == .assistant, text: trimmedText, mapSearches: mapSearches, imageURLs: imageURLs)
     }
 }

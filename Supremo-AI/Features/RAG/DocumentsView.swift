@@ -1,5 +1,4 @@
 import ScrechKit
-import UniformTypeIdentifiers
 
 struct DocumentsView: View {
     @Binding private var chat: ChatConfiguration
@@ -10,6 +9,8 @@ struct DocumentsView: View {
     
     @State private var showNewDocument = false
     @State private var showImporter = false
+    @State private var errorMessage: String?
+    @State private var showError = false
     
     var body: some View {
         Section {
@@ -52,22 +53,26 @@ struct DocumentsView: View {
                 NewDocumentView($chat.documents)
             }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.plainText, .text, .json]) { result in
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: AttachmentReader.documentTypes) { result in
             if let url = try? result.get() {
-                importDocument(from: url)
+                Task {
+                    await importDocument(from: url)
+                }
             }
+        }
+        .alert("Couldn't import", isPresented: $showError) {
+            
+        } message: {
+            Text(errorMessage ?? "")
         }
     }
     
-    private func importDocument(from url: URL) {
-        let didAccess = url.startAccessingSecurityScopedResource()
-        defer {
-            if didAccess {
-                url.stopAccessingSecurityScopedResource()
-            }
+    private func importDocument(from url: URL) async {
+        do {
+            chat.documents.append(try await AttachmentReader.document(from: url))
+        } catch {
+            errorMessage = error.localizedDescription
+            showError = true
         }
-        
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-        chat.documents.append(RAGDocument(title: url.deletingPathExtension().lastPathComponent, text: text))
     }
 }

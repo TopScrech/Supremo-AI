@@ -6,7 +6,8 @@ extension ChatConfiguration {
             
             switch message.role {
             case .user:
-                preview = "You: " + message.text.prefix(300).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                let text = message.text.prefix(300).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                preview = "You: " + (text.isEmpty ? message.attachments.imageNames.isEmpty ? "File" : "Image" : text)
             case .assistant:
                 preview = MarkdownPreview.text(from: AssistantReply(message.text).answer)
             case .system, .rag:

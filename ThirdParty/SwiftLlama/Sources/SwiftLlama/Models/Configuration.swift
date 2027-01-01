@@ -28,7 +28,11 @@ public struct Configuration {
         self.topP = topP
         self.nCTX = nCTX
         self.batchSize = batchSize
-        self.useMetal = useMetal
+        #if targetEnvironment(simulator)
+            self.useMetal = false
+        #else
+            self.useMetal = useMetal
+        #endif
         self.temperature = temperature
         self.maxTokenCount = maxTokenCount
         self.stopTokens = stopTokens
